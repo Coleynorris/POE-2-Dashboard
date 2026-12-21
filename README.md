@@ -4,18 +4,63 @@ A local web page for your Path of Exile 2 builds. It runs on your own PC (http:/
 Path of Building** for every number, plus a **Claude Opus chat** that has a PoE 2 reference library: patch notes,
 uniques, gems, passives, mod tiers, poe.ninja prices and poe2db.
 
-- **Overview / My character**: damage, defences, gear, skills and the passive tree, calculated by Path of Building's
-  own engine. Your characters are the builds you saved in Path of Building, or a character imported from poe.ninja.
-- **Compare**: your character against a guide, shown in red (behind) and green (ahead). "Try it on mine" shows what
-  one of the guide's items would do on your character.
-- **Item preview**: paste an item (Ctrl+C in game) to see what it changes.
-- **Add a build**: paste a guide link (Maxroll, poe.ninja, pobb.in, a YouTube video ...) or a PoB code. Claude
-  builds the Path of Building file, writes a short guide, and writes Trial of Chaos and Waystone advice for that build.
-- **Trials / Waystones**: every modifier rated for the selected build, with the numbers Path of Building calculates.
-- **Prices**: the build's items and currency at today's prices, from the official trade site and poe2db. Each
-  item has a trade-search link with realistic value ranges.
-- **Chat**: ask about upgrades, crafts, trial picks or the patch. It already knows the selected build, can
-  calculate swaps in Path of Building, and can read YouTube guides (transcript and video stills).
+## What it's for
+
+You follow a build guide and want quick answers while you play. Is my character on track? Which Trial of Chaos or
+Waystone modifier will kill this build? What does this item cost, and is it an upgrade? The dashboard answers from
+real numbers, not guesses. Keep it open on a second screen or a side window.
+
+### Your build, calculated by Path of Building
+
+Damage, defences, gear, skills and the passive tree, from Path of Building's own engine. Switch the guide's tree,
+gear and skill stages (leveling to endgame) and both weapon sets. **My character** shows your own character: a build
+you saved in Path of Building, or one imported from poe.ninja. **Compare** shows it against the guide in red (behind)
+and green (ahead). "Try it on mine" shows what one of the guide's items would do on your character.
+
+![Overview: passive tree, equipment and damage of a guide build](docs/images/overview.jpg)
+
+### Items: game-style cards, upgrade checks and trade search
+
+Hover an item for its full text. Paste an item (Ctrl+C in game) into **Item preview** to see what it changes. The
+scale button on each item opens a trade search. Each mod has a slider whose range comes from the tiers that base
+can roll at that item level. **Search on trade** opens the official trade site with the search filled in.
+
+![Item hover card](docs/images/item-card.jpg)
+
+![Trade search panel with realistic min / max per modifier](docs/images/trade-search.jpg)
+
+### Trial of Chaos and Waystone advice for this build
+
+Every modifier is rated avoid / risky / ok / free for the selected build, with what it does to its numbers ("your
+energy shield 4176 to 2714"). The advice is written once from the guide's own sources, including videos. Ratings the
+guide's author gave are marked.
+
+![Trial of Chaos modifiers rated for a minion build](docs/images/trials.jpg)
+
+![Waystone modifiers rated for the same build](docs/images/waystones.jpg)
+
+### Prices
+
+The build's uniques, runes and currency at today's prices, from the official trade site and the Currency Exchange.
+Totals are shown per gear stage.
+
+![Prices of a build's gear at each stage](docs/images/prices.jpg)
+
+### Add any build from a guide
+
+Paste a guide link (Maxroll, Mobalytics, poe.ninja, pobb.in, a YouTube video ...) or a Path of Building code, plus
+optional notes. Claude makes the Path of Building file (or rebuilds it from the guide when there is no export) and
+writes a short guide. It also writes the Trial / Waystone advice. The work is done once, and after that the build
+opens instantly.
+
+![Add a build dialog](docs/images/add-build.jpg)
+
+### A PoE 2 expert chat that knows your build
+
+Ask about upgrades, crafts, trial picks or the latest patch. The chat (Claude Opus) looks things up before it
+answers: the local knowledge base (patch notes, uniques, gems, passives, mod tiers), poe.ninja and poe2db prices,
+and Path of Building to calculate swaps. It also has the crafting skill, and it can read YouTube guides, including
+stills from the video.
 
 Windows only (Path of Building and the launch scripts are Windows programs).
 
