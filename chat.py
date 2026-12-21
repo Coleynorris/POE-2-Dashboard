@@ -95,6 +95,8 @@ def mcp_args() -> list[str]:
     kb = Path(settings.get("kb_dir")) / "server.py"
     if kb.is_file():
         servers["poe2kb"] = {"type": "stdio", "command": py, "args": [str(kb)]}
+    # poe2trade: read-only search of the official trade site (trade_mcp.py, same client as the Prices tab)
+    servers["poe2trade"] = {"type": "stdio", "command": py, "args": [str(Path(__file__).parent / "trade_mcp.py")]}
     node = shutil.which("node")
     p2 = Path(settings.get("poe2_mcp_dir")) / "dist" / "index.js"
     if node and p2.is_file():
@@ -125,7 +127,7 @@ def kb_info() -> dict:
 
 def _allowed() -> list[str]:
     scripts = str(Path(settings.get("skill_dir")) / "scripts").replace("\\", "/")
-    return ["mcp__pob", "mcp__poe2kb", *POE2_TOOLS, "Read", "Glob", "Grep", "WebSearch", "WebFetch", "Skill",
+    return ["mcp__pob", "mcp__poe2kb", "mcp__poe2trade", *POE2_TOOLS, "Read", "Glob", "Grep", "WebSearch", "WebFetch", "Skill",
             f"Bash(python {scripts}/*)", f"Bash(python \"{scripts}/*)", "Bash(python scripts/*)",
             f"Bash(python {YOUTUBE} *)", f"Bash(python \"{YOUTUBE}\" *)", "Bash(python ../youtube.py *)"]
 
@@ -227,14 +229,21 @@ def context(profile: dict, overview: dict | None, mine: tuple | None = None) -> 
         "4. The poe2-crafting skill for any craft (it has the live mod pools, odds and the crafting playbook). "
         f"If the Skill tool does not list it, Read {Path(settings.get('skill_dir')) / 'SKILL.md'} and follow it; "
         f"its scripts are in {Path(settings.get('skill_dir')) / 'scripts'}.",
-        "5. WebSearch / WebFetch for anything else (build guides, recent discussions), and YouTube videos (below).",
+        "5. poe2trade trade_search: real listings from the official trade site (this league, online sellers, "
+        "cheapest first) with every item's modifiers and price, and the link to the same search. Use it whenever the "
+        "user wants items to buy or a real price for a rare. The site allows only a few searches a minute: plan one "
+        "well-filtered search (pseudo totals such as '+#% total Elemental Resistance' cover every source), then "
+        "check the best listings in Path of Building with equip_item_raw before recommending one. It only reads: "
+        "give the user the link to buy; you cannot contact sellers.",
+        "6. WebSearch / WebFetch for anything else (build guides, recent discussions), and YouTube videos (below).",
         "Rules: patch notes beat older sources; poe2db and game data beat guides and forum posts; guides and "
         "videos may be outdated, so check what they say against the patch notes. Name your source in a few words "
         "for facts that matter (for example 'per the 1.0.0c patch notes' or 'poe2db'). If the lookups do not "
         "settle it, say you do not know rather than guess. Say plainly when a number is an estimate.",
         f"Selected build: {profile['name']}. {profile.get('summary', '')}",
         f"Path of Building file for this build: {settings.build_path(profile)}",
-        "Answer briefly and in plain language, like an experienced player explaining to a friend.",
+        "Answer briefly and in plain language, like an experienced player explaining to a friend. No Markdown "
+        "tables (the chat shows them as raw text): use short bullet lists instead.",
         "YouTube videos: you can read AND look at them. With the Bash tool (not PowerShell; it is already allowed, "
         "no approval needed), always with the link in double quotes:",
         "- `python ../youtube.py \"<video link>\"` saves the title, description, chapters, full transcript with "

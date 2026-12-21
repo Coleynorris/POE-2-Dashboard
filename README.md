@@ -149,6 +149,7 @@ What the chat can use (passed with `--mcp-config`, written to `chat\mcp.json` on
 | `pob` | Path of Building's engine: load builds, read stats, try items, gems and passives | `vendor\pob-mcp` |
 | `poe2kb` | Local knowledge base: official patch notes since 1.0, every unique, gem, keystone / notable / ascendancy node, mod family with tiers, glossary, crafting notes. Searched first, rebuilt every 6 hours while the dashboard runs | `kb\` (built from the official patch notes, Path of Building's data, RePoE and poe2db) |
 | `poe2` | poe.ninja prices and ladder stats, poe2db lookups, the wiki, item tiers | `vendor\poe2-mcp-server` |
+| `poe2trade` | Real listings from the official trade site (read-only, no login): one search, cheapest first, with each item's mods and price and the link to the same search. It cannot message sellers or buy | `trade_mcp.py` |
 
 It also has the **poe2-crafting** skill (`skills\poe2-crafting`: crafting rules, playbook, live mod pools and
 odds, and Currency Exchange prices). It checks the game version and updates itself after a patch. It can also
@@ -205,6 +206,7 @@ through Claude Code. Trade links open in your browser.
 | `guidegen.py`, `tips.py` | Add a build (Claude builds the PoB file and guide), Trial / Waystone advice |
 | `chat.py`, `youtube.py` | the chat, YouTube transcripts and stills |
 | `prices.py`, `trade.py`, `reference.py`, `icons.py`, `library.py` | prices, trade links, modifier lists, pictures, build import |
+| `trade_mcp.py` | the chat's read-only trade search (real listings from the official trade site, no login) |
 | `settings.py` | settings (`.env`, auto-detection) and build profiles |
 | `static\` | the page (`index.html`, `app.js`, `style.css`, `tree.js`) |
 | `kb\` | knowledge base builder (`update.py`) and its MCP server (`server.py`); see `kb\README.md` |
