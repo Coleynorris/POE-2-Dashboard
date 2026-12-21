@@ -1,0 +1,27 @@
+# Personal settings and secrets
+.env
+
+# Made by setup.ps1
+.venv/
+vendor/
+
+# Your own data: builds, guides, prices, chat history, caches
+data/*
+!data/advice.json
+chat/
+runtime/
+
+# Knowledge base contents (rebuilt from the sources by kb/update.py)
+kb/kb.sqlite
+kb/kb.sqlite-*
+kb/poe2db_uniques.json
+kb/update.log
+kb/update.lock
+
+# Python / editor clutter
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

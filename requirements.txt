@@ -1,0 +1,5 @@
+# Exact versions the dashboard was built and tested with (Python 3.12+).
+starlette==1.6.0
+uvicorn==0.52.3
+httpx==0.28.1
+mcp[cli]==2.0.0

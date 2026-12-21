@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>PoE2 Build Dashboard</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="gone" role="alert" hidden>The dashboard is not running. Start it with the PoE2 Dashboard shortcut on your desktop, then reload this page.</div>
+<aside id="tradePanel" class="drawer" role="dialog" aria-modal="false" aria-labelledby="tpTitle" hidden></aside>
+<dialog id="addDlg" aria-labelledby="abTitle">
+  <form class="abForm" method="dialog">
+    <div class="dlgHead"><h2 id="abTitle">Add a build</h2><button type="button" class="ghost dlgX" aria-label="Close">&times;</button></div>
+    <div class="seg abTabs" role="tablist" aria-label="Add a build">
+      <button type="button" role="tab" id="abTabB" aria-controls="abPaneB" aria-selected="true" class="on">Build</button>
+      <button type="button" role="tab" id="abTabX" aria-controls="abPaneX" aria-selected="false" tabindex="-1">Extra info</button>
+    </div>
+    <div id="abPaneB" role="tabpanel" aria-labelledby="abTabB" class="abPane">
+      <label class="fl">Build link or Path of Building code<textarea id="abSrc" rows="5" spellcheck="false" placeholder="https://... or the long Path of Building code"></textarea></label>
+      <p class="note">Works with a Path of Building code; a pobb.in, poe.ninja, maxroll.gg, poe2db.tw/pob, pastebin or rentry link; a build guide page (Maxroll, Mobalytics, ...); or a YouTube video. When the source has no Path of Building export, the agent rebuilds the build from the guide and lists what it could not confirm.</p>
+      <label class="fl">Name (optional)<input id="abName" maxlength="60" placeholder="Taken from the guide when empty"></label>
+    </div>
+    <div id="abPaneX" role="tabpanel" aria-labelledby="abTabX" class="abPane" hidden>
+      <label class="fl">What the chat should know about this build<textarea id="abNotes" rows="6" placeholder="For example: I follow the budget version, not the mirror-tier one. Use the endgame tree. I play hardcore."></textarea></label>
+      <label class="fl">Extra sources, one link per line<textarea id="abSources" rows="4" spellcheck="false" placeholder="YouTube videos, written guides, poe.ninja characters, forum posts ..."></textarea></label>
+      <p class="note">The agent reads every source when it sets the build up (videos too: transcript, comments and stills from the video). The build's chat keeps your notes as standing instructions and can go back to every source.</p>
+    </div>
+    <div class="dlgFoot"><span id="abMsg" class="small" role="status"></span><button type="button" class="ghost abCancel">Cancel</button><button type="submit" class="primary" id="abGo">Add build</button></div>
+  </form>
+</dialog>
+<div class="app">
+  <aside class="rail">
+    <a class="brand" href="#overview"><span class="mark" aria-hidden="true"></span><span>PoE2 Build Dashboard</span></a>
+    <div>
+      <div class="railLbl" id="buildsLbl">Build</div>
+      <div id="builds" role="radiogroup" aria-labelledby="buildsLbl"></div>
+      <div id="setups"></div>
+      <button id="addBuild" class="railAdd" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>Add a build</button>
+    </div>
+    <!-- Icons: Lucide outlines (ISC licence), one stroke weight throughout -->
+    <nav id="tabs" aria-label="Sections">
+      <a href="#overview" data-tab="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>Overview</a>
+      <a href="#character" data-tab="character"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>My character</a>
+      <a href="#guide" data-tab="guide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>Guide</a>
+      <a href="#trials" data-tab="trials"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>Trials</a>
+      <a href="#waystones" data-tab="waystones"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg>Waystones</a>
+      <a href="#prices" data-tab="prices"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/></svg>Prices</a>
+      <a href="#crafting" data-tab="crafting"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 12-8.373 8.373a1 1 0 1 1-3-3L12 9"/><path d="m18 15 4-4"/><path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172V7l-2.26-2.26a6 6 0 0 0-4.202-1.756L9 2.96l.92.82A6.18 6.18 0 0 1 12 8.4V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5"/></svg>Crafting</a>
+      <a href="#chat" data-tab="chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Chat</a>
+    </nav>
+  </aside>
+  <main id="main" tabindex="-1">
+    <section id="overview" class="tab on"></section>
+    <section id="character" class="tab"></section>
+    <section id="guide" class="tab"></section>
+    <section id="trials" class="tab"></section>
+    <section id="waystones" class="tab"></section>
+    <section id="prices" class="tab"></section>
+    <section id="crafting" class="tab"></section>
+    <section id="chat" class="tab">
+      <div class="chatwrap">
+        <header class="pghead"><h1>Chat</h1><div class="acts"><button type="button" id="chatNew">New chat</button></div>
+          <div class="pgsub" id="chatStatus"></div></header>
+        <div id="chatLog" aria-live="polite"></div>
+        <form id="chatForm">
+          <div id="chatFiles" aria-live="polite"></div>
+          <div class="chatRow">
+            <button type="button" id="chatAttach" aria-label="Attach photos or files"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
+            <input type="file" id="chatFile" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.csv,.json,.xml,.log">
+            <textarea id="chatInput" rows="2" aria-label="Message" placeholder="Ask about this build: upgrades, crafts, trial picks, prices..."></textarea>
+            <button type="submit" id="chatSend" class="primary">Send</button>
+          </div>
+          <div class="chatHint">Attach pictures or files with the clip, paste a screenshot with Ctrl+V, or drop files here.</div>
+        </form>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="tip" role="tooltip"></div>
+<script src="/static/tree.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,181 @@
+# POE 2 - Dashboard
+
+A local web page for your Path of Exile 2 builds. It runs on your own PC (http://127.0.0.1:8642) and uses **your
+Path of Building** for every number, plus a **Claude Opus chat** that has a PoE 2 reference library: patch notes,
+uniques, gems, passives, mod tiers, poe.ninja prices and poe2db.
+
+- **Overview / My character**: damage, defences, gear, skills and the passive tree, calculated by Path of Building's
+  own engine. Your characters are the builds you saved in Path of Building, or a character imported from poe.ninja.
+- **Compare**: your character against a guide, shown in red (behind) and green (ahead). "Try it on mine" shows what
+  one of the guide's items would do on your character.
+- **Item preview**: paste an item (Ctrl+C in game) to see what it changes.
+- **Add a build**: paste a guide link (Maxroll, poe.ninja, pobb.in, a YouTube video ...) or a PoB code. Claude
+  builds the Path of Building file, writes a short guide, and writes Trial of Chaos and Waystone advice for that build.
+- **Trials / Waystones**: every modifier rated for the selected build, with the numbers Path of Building calculates.
+- **Prices**: the build's items and currency at today's prices, from the official trade site and poe2db. Each
+  item has a trade-search link with realistic value ranges.
+- **Chat**: ask about upgrades, crafts, trial picks or the patch. It already knows the selected build, can
+  calculate swaps in Path of Building, and can read YouTube guides (transcript and video stills).
+
+Windows only (Path of Building and the launch scripts are Windows programs).
+
+---
+
+## 1. What you need
+
+| | Needed for | Get it |
+|---|---|---|
+| **Path of Building Community (PoE2)** 0.26 or newer | everything | https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases (the installer) |
+| **Python 3.12+** | the dashboard | `winget install Python.Python.3.12` |
+| **Claude Code** with a Claude account | chat, Add a build, Trial / Waystone advice | see [step 4](#4-the-chat-claude-opus) |
+| **Node.js 22+** | the chat's poe.ninja / poe2db / wiki tools (recommended) | `winget install OpenJS.NodeJS.LTS` |
+| yt-dlp + ffmpeg | the chat reading YouTube guides (optional) | `Setup.cmd` offers to install them with winget |
+
+Git is not required: setup downloads the two helper programs as zip files.
+
+## 2. Install
+
+1. Download this repository (green **Code** button > Download ZIP, then unzip; or `git clone`). Keep the
+   folder somewhere permanent, for example `C:\Tools\poe2-dashboard`.
+2. Double-click **`Setup.cmd`**. It:
+   - makes the project's own Python environment (`.venv`) and installs `requirements.txt`;
+   - downloads [pob-mcp](https://github.com/juddisjudd/pob-mcp) into `vendor\pob-mcp`. This is the bridge that runs
+     Path of Building's engine without its window. Setup then applies the changes in `third_party\pob-mcp-changes`
+     that make it work with Path of Building 0.26;
+   - downloads and builds [poe2-mcp-server](https://github.com/sergeyklay/poe2-mcp-server) (poe.ninja, poe2db,
+     the wiki) into `vendor\poe2-mcp-server`, if Node.js is installed;
+   - copies `.env.example` to `.env`;
+   - checks that Path of Building and Claude Code were found;
+   - offers to install yt-dlp and ffmpeg, link the crafting skill into your own Claude Code, and make a desktop
+     shortcut;
+   - builds the PoE 2 knowledge base (`kb\kb.sqlite`, a few minutes).
+
+   It is safe to run again; it only adds what is missing. `setup.ps1 -Yes` answers yes to every question, and
+   `-SkipKb` skips the knowledge base.
+   If your Python 3.12 is not on the PATH, name it: `setup.ps1 -Python C:\path\to\python.exe`.
+
+## 3. Settings: `.env`
+
+Open `.env` in Notepad. Most people only set the league; every line is optional.
+
+| Variable | What it is | Default |
+|---|---|---|
+| `POE2_LEAGUE` | Trade league for prices and trade links, written exactly as the trade site writes it | `Conquerors of Wraeclast` |
+| `POB_DIR` | Path of Building (PoE2) install folder (has `Path of Building-PoE2.exe` and `lua51.dll`) | found on its own: `%APPDATA%\Path of Building Community (PoE2)` |
+| `POB_BUILDS_DIR` | Where Path of Building saves your builds (what *My character* lists) | Path of Building's own build-folder setting, else `Documents\Path of Building (PoE2)\Builds` (also when Documents is in OneDrive) |
+| `CHAT_MODEL` | Model for the chat, Add a build and the advice: `opus`, `sonnet` or a full model id | `opus` |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Optional long-lived Claude Code login (step 4) | empty: uses `claude auth login` |
+| `PORT` | Local port | `8642` |
+| `STOP_WHEN_CLOSED` | `1`: stop about 15 s after the last dashboard tab closes. `0`: keep running | `1` |
+| `PRICE_MAX_AGE_MINUTES` | How old a price may be before it is fetched again | `60` |
+| `POB_MCP_DIR`, `POE2_MCP_DIR`, `POE2_SKILL_DIR`, `POE2_KB_DIR` | Only if you keep these pieces somewhere else | `vendor\...`, `skills\poe2-crafting`, `kb` |
+
+Restart the dashboard after changing `.env` (Stop, then Start). `.env` is in `.gitignore`: it is never uploaded.
+
+## 4. The chat (Claude Opus)
+
+The chat, **Add a build** and the Trial / Waystone advice run Claude Code (`claude -p`) on your PC, with your own
+Claude account. The dashboard never sees your password.
+
+1. **Install Claude Code** (PowerShell):
+   ```powershell
+   irm https://claude.ai/install.ps1 | iex
+   ```
+   Other ways to install it: https://code.claude.com/docs/en/setup. Check with `claude --version` in a new terminal.
+2. **Sign in, one of two ways:**
+   - **Simple:** run `claude auth login` once and sign in in the browser. Leave `CLAUDE_CODE_OAUTH_TOKEN` empty.
+   - **Long-lived token:** run `claude setup-token`, sign in, and copy the token it prints. Put it in `.env`:
+     ```
+     CLAUDE_CODE_OAUTH_TOKEN=paste-the-token-here
+     ```
+     Or save it as a Windows user environment variable of the same name. The dashboard passes it only to the
+     `claude` program it starts. It is never logged or shown. Keep `.env` private.
+3. **Model:** `CHAT_MODEL=opus` by default. Set `sonnet` if your plan does not include Opus, or if you want
+   faster, cheaper answers. Writing the advice for one build takes Opus about 4 minutes.
+4. Start the dashboard. The first screen shows a **Setup check** with "Claude Code ... OK" once the login works.
+
+What the chat can use (passed with `--mcp-config`, written to `chat\mcp.json` on each start):
+
+| Server | What | From |
+|---|---|---|
+| `pob` | Path of Building's engine: load builds, read stats, try items, gems and passives | `vendor\pob-mcp` |
+| `poe2kb` | Local knowledge base: official patch notes since 1.0, every unique, gem, keystone / notable / ascendancy node, mod family with tiers, glossary, crafting notes. Searched first, rebuilt every 6 hours while the dashboard runs | `kb\` (built from the official patch notes, Path of Building's data, RePoE and poe2db) |
+| `poe2` | poe.ninja prices and ladder stats, poe2db lookups, the wiki, item tiers | `vendor\poe2-mcp-server` |
+
+It also has the **poe2-crafting** skill (`skills\poe2-crafting`: crafting rules, playbook, live mod pools and
+odds, and Currency Exchange prices). It checks the game version and updates itself after a patch. It can also
+read web pages, search the web, and run `youtube.py` to read a video's transcript and look at stills.
+
+## 5. Start, link your Path of Building, add a build
+
+- **Start:** `Start PoE2 Dashboard.cmd` (or the desktop shortcut). It opens http://127.0.0.1:8642.
+  **Stop:** close the tab (it stops by itself), or run `Stop PoE2 Dashboard.cmd`.
+- **First run:** the page shows the Setup check and an **Add a build** button. Paste a guide link or a Path of
+  Building code. Setup for one build takes a few minutes. The build then shows in the left column, and
+  everything for it is saved, so it opens instantly afterwards.
+- **Your Path of Building:** *My character* lists every build saved in your Path of Building builds folder. Import
+  your character in Path of Building (Import/Export > your account) and save it. The dashboard notices the saved
+  file by itself. You can also add a character from its poe.ninja link
+  (`poe.ninja/poe2/profile/ACCOUNT/LEAGUE/character/NAME`); "Update from poe.ninja" refreshes it.
+- **Compare:** on Overview or Guide, "Compare with my character".
+
+The dashboard reads your build files and never changes them. Item previews and "Try it on mine" are calculated on a
+copy.
+
+## 6. What is stored where
+
+| Folder | What | Uploaded to GitHub? |
+|---|---|---|
+| `data\` | your build list, imported builds, calculated views, prices, advice, log | no (`.gitignore`), except `data\advice.json` (example ratings) |
+| `chat\` | chat history, written guides, attachments, video notes | no |
+| `kb\kb.sqlite` | the knowledge base (rebuilt from the sources) | no |
+| `.venv\`, `vendor\` | Python environment, pob-mcp, poe2-mcp-server (made by setup) | no |
+| `.env` | your settings and optional login token | no |
+
+What leaves your PC: trade-site searches (official public API, no login), poe2db / poe.ninja / YouTube /
+patch-note pages, item pictures from poe2db's image host, and your chat messages plus build data, sent to Anthropic
+through Claude Code. Trade links open in your browser.
+
+## 7. Troubleshooting
+
+- **"Path of Building (PoE2) not found"**: install it, or set `POB_DIR` in `.env` to the folder with `lua51.dll`.
+- **My character is empty**: save a build in Path of Building, or set `POB_BUILDS_DIR` to the folder your builds
+  are in. Path of Building shows it under Options > Build save path.
+- **Chat says Claude Code is not signed in**: run `claude auth login`, or make a new token with
+  `claude setup-token`, then press Check again.
+- **Chat has no poe.ninja / poe2db tools**: install Node.js 22+ and run `Setup.cmd` again.
+- **Passive tree looks wrong after a Path of Building update**: delete `data\cache\tree-*.json`.
+- **Logs**: `data\server.log`. The page also shows the error text where something failed.
+- **Port in use**: set `PORT=` in `.env`.
+
+## 8. Files
+
+| File | What |
+|---|---|
+| `server.py` | web server (Starlette + uvicorn), all `/api/...` routes |
+| `pob.py`, `build.py`, `buffs.py` | Path of Building engine, calculations, which buffs count in the damage |
+| `guidegen.py`, `tips.py` | Add a build (Claude builds the PoB file and guide), Trial / Waystone advice |
+| `chat.py`, `youtube.py` | the chat, YouTube transcripts and stills |
+| `prices.py`, `trade.py`, `reference.py`, `icons.py`, `library.py` | prices, trade links, modifier lists, pictures, build import |
+| `settings.py` | settings (`.env`, auto-detection) and build profiles |
+| `static\` | the page (`index.html`, `app.js`, `style.css`, `tree.js`) |
+| `kb\` | knowledge base builder (`update.py`) and its MCP server (`server.py`); see `kb\README.md` |
+| `skills\poe2-crafting\` | the crafting skill |
+| `third_party\pob-mcp-changes\` | the changes applied to pob-mcp, with their own README |
+| `docs\how-it-works.md` | details of each feature |
+| `DESIGN.md`, `PRODUCT.md` | design rules and who the tool is for |
+
+## Credits
+
+- [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2): all build
+  calculations, game data, passive tree.
+- [pob-mcp](https://github.com/juddisjudd/pob-mcp) by Judd (MIT): the engine bridge. Changes listed in
+  `third_party\pob-mcp-changes\README.md`.
+- [poe2-mcp-server](https://github.com/sergeyklay/poe2-mcp-server) by Serghei Iakovlev (MIT).
+- [RePoE](https://repoe-fork.github.io/poe2/) (mod data), [poe2db](https://poe2db.tw), [poe.ninja](https://poe.ninja),
+  the official [Path of Exile 2 patch notes](https://pathofexile2.com).
+- Not affiliated with or endorsed by Grinding Gear Games.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The programs setup downloads keep their own licenses (both MIT).
