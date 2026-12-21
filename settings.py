@@ -221,3 +221,14 @@ def remove_profile(pid: str) -> None:
 def build_path(p: dict) -> str:
     f = p["file"]
     return f if os.path.isabs(f) else str(Path(get("builds_dir")) / f)
+
+
+def _use_pob_mcp_source() -> None:
+    """Make `import pob_mcp` work in the dashboard (library.py / guidegen.py read build links with pob_mcp.sites).
+    setup.ps1 does not install pob-mcp as a package; its source sits in vendor/pob-mcp/src (or POB_MCP_DIR)."""
+    src = Path(get("pob_mcp_dir")) / "src"
+    if (src / "pob_mcp").is_dir() and str(src) not in sys.path:
+        sys.path.insert(0, str(src))
+
+
+_use_pob_mcp_source()

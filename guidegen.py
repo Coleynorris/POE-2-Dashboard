@@ -113,7 +113,8 @@ def _preload(job: dict, links: list[str], notes: str, code: str | None = None) -
     """If the user pasted a Path of Building export (a supported link, or the code itself in the
     notes), load it here and hand the assistant a file, so it never has to retype a long code."""
     from pob_mcp import sites
-    src = code or next((u for u in links if sites.is_supported_url(u)), None)
+    # poe.ninja character links count too: library.read_build turns them into poe.ninja's PoB export
+    src = code or next((u for u in links if sites.is_supported_url(u) or library.ninja_profile_link(u)), None)
     m = CODE_RE.search(notes)
     if not src and m:
         src = m.group(0)
