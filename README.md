@@ -62,6 +62,8 @@ answers: the local knowledge base (patch notes, uniques, gems, passives, mod tie
 and Path of Building to calculate swaps. It also has the crafting skill, and it can read YouTube guides, including
 stills from the video.
 
+![Chat answer: patch notes, both guide versions with video timestamps, and an honest "no price today"](docs/images/chat.jpg)
+
 Windows only (Path of Building and the launch scripts are Windows programs).
 
 ---
