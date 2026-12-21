@@ -87,8 +87,9 @@ Git is not required: setup downloads the two helper programs as zip files.
    - downloads [pob-mcp](https://github.com/juddisjudd/pob-mcp) into `vendor\pob-mcp`. This is the bridge that runs
      Path of Building's engine without its window. Setup then applies the changes in `third_party\pob-mcp-changes`
      that make it work with Path of Building 0.26;
-   - downloads and builds [poe2-mcp-server](https://github.com/sergeyklay/poe2-mcp-server) (poe.ninja, poe2db,
-     the wiki) into `vendor\poe2-mcp-server`, if Node.js is installed;
+   - downloads [poe2-mcp-server](https://github.com/sergeyklay/poe2-mcp-server) (poe.ninja, poe2db, the wiki) into
+     `vendor\poe2-mcp-server`, applies the fixes in `third_party\poe2-mcp-changes` (time limits, so a slow site
+     can't freeze the chat) and builds it, if Node.js is installed;
    - copies `.env.example` to `.env`;
    - checks that Path of Building and Claude Code were found;
    - offers to install yt-dlp and ffmpeg, link the crafting skill into your own Claude Code, and make a desktop
@@ -207,6 +208,7 @@ through Claude Code. Trade links open in your browser.
 | `kb\` | knowledge base builder (`update.py`) and its MCP server (`server.py`); see `kb\README.md` |
 | `skills\poe2-crafting\` | the crafting skill |
 | `third_party\pob-mcp-changes\` | the changes applied to pob-mcp, with their own README |
+| `third_party\poe2-mcp-changes\` | the fixes applied to poe2-mcp-server, with their own README |
 | `docs\how-it-works.md` | details of each feature |
 | `DESIGN.md`, `PRODUCT.md` | design rules and who the tool is for |
 
@@ -216,7 +218,8 @@ through Claude Code. Trade links open in your browser.
   calculations, game data, passive tree.
 - [pob-mcp](https://github.com/juddisjudd/pob-mcp) by Judd (MIT): the engine bridge. Changes listed in
   `third_party\pob-mcp-changes\README.md`.
-- [poe2-mcp-server](https://github.com/sergeyklay/poe2-mcp-server) by Serghei Iakovlev (MIT).
+- [poe2-mcp-server](https://github.com/sergeyklay/poe2-mcp-server) by Serghei Iakovlev (MIT). Changes listed in
+  `third_party\poe2-mcp-changes\README.md`.
 - [RePoE](https://repoe-fork.github.io/poe2/) (mod data), [poe2db](https://poe2db.tw), [poe.ninja](https://poe.ninja),
   the official [Path of Exile 2 patch notes](https://pathofexile2.com).
 - Not affiliated with or endorsed by Grinding Gear Games.

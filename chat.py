@@ -158,6 +158,9 @@ def _env() -> dict:
     tok = _saved_login()
     if tok:
         env[TOKEN_VAR] = tok
+    # No tool may hold the chat forever: Claude Code gives up on an MCP tool call after this (milliseconds).
+    # 5 minutes leaves room for slow Path of Building work such as optimize_build.
+    env.setdefault("MCP_TOOL_TIMEOUT", "300000")
     # `python` in the assistant's Bash calls (youtube.py, the crafting skill's scripts) = the dashboard's own Python
     scripts = str(Path(settings.python_exe()).parent)
     env["PATH"] = scripts + os.pathsep + env.get("PATH", "")

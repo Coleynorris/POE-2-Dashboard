@@ -139,16 +139,18 @@ if ($poe2Mcp) {
         Get-Zip $Poe2McpRepo $Poe2McpSha $poe2Mcp
         Ok "downloaded $Poe2McpRepo @ $($Poe2McpSha.Substring(0, 7))"
     }
-    if (-not (Test-Path (Join-Path $poe2Mcp "dist\index.js"))) {
-        Push-Location $poe2Mcp
-        try {
+    # time limits, fail-fast request limits, poe.ninja name matching (third_party\poe2-mcp-changes\README.md)
+    Copy-Item -Recurse -Force (Join-Path $Root "third_party\poe2-mcp-changes\src\*") (Join-Path $poe2Mcp "src")
+    Push-Location $poe2Mcp
+    try {
+        if (-not (Test-Path (Join-Path $poe2Mcp "node_modules"))) {
             & npm ci --ignore-scripts --no-audit --no-fund
             if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
-            & npm run build
-            if ($LASTEXITCODE -ne 0) { throw "npm run build failed" }
-        } finally { Pop-Location }
-    }
-    Ok "built (dist\index.js)"
+        }
+        & npm run build
+        if ($LASTEXITCODE -ne 0) { throw "npm run build failed" }
+    } finally { Pop-Location }
+    Ok "applied third_party\poe2-mcp-changes and built (dist\index.js)"
 }
 
 # ---------------------------------------------------------------- 4. .env, Path of Building, Claude Code
