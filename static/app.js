@@ -227,9 +227,10 @@ async function renderBuild(el, pid, refresh) {
       <tr><td>Base Decay per hit at that level</td><td>${h.baseDecayPerHit}</td></tr>
       <tr><td>Increased Decay inflicted</td><td>+${fmt(h.decayIncreasedPct)}%</td></tr>
       <tr><td>Decay per hit</td><td>${fmt(h.decayPerHit)}</td></tr>
-      <tr><td>Damage per point of Decay (Path of Building modifiers)</td><td>${h.damagePerDecay}</td></tr>
+      <tr><td>Explosion damage per point of Decay</td><td>${h.damagePerDecay}</td></tr>
       <tr><td>Explosion critical hits</td><td>${(h.critChance || 0).toFixed(1)}% &times; ${h.critMultiplier}</td></tr>
       ${h.nextLevelGainPct != null ? `<tr><td>Gain from +1 Herald level</td><td>+${h.nextLevelGainPct}% Decay</td></tr>` : ""}
+      ${h.ignitePerHit ? `<tr><td>Ignite damage added per hit (over its duration)</td><td>${fmt(h.ignitePerHit)}</td></tr>` : ""}
       <tr class="total"><td>Explosion damage added per hit</td><td>${fmt(h.explosionPerHit)}</td></tr></table>
       <ul class="plain small dim">${h.caveats.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>`;
     else if (o.kind === "herald") heraldCard = `<div class="card note">Herald of Chayula is not active in this tree and gear set, so there is no Decay estimate.</div>`;

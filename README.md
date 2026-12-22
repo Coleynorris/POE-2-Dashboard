@@ -146,7 +146,7 @@ What the chat can use (passed with `--mcp-config`, written to `chat\mcp.json` on
 
 | Server | What | From |
 |---|---|---|
-| `pob` | Path of Building's engine: load builds, read stats, try items, gems and passives | `vendor\pob-mcp` |
+| `pob` | Path of Building's engine: load builds, read stats, try items, gems and passives. Adds what Path of Building leaves out for Herald of Chayula, Decay and its ignite, and lists what else it ignores in a build | `vendor\pob-mcp` |
 | `poe2kb` | Local knowledge base: official patch notes since 1.0, every unique, gem, keystone / notable / ascendancy node, mod family with tiers, glossary, crafting notes. Searched first, rebuilt every 6 hours while the dashboard runs | `kb\` (built from the official patch notes, Path of Building's data, RePoE and poe2db) |
 | `poe2` | poe.ninja prices and ladder stats, poe2db lookups, the wiki, item tiers | `vendor\poe2-mcp-server` |
 | `poe2trade` | Real listings from the official trade site (read-only, no login): one search, cheapest first, with each item's mods and price and the link to the same search. It cannot message sellers or buy | `trade_mcp.py` |

@@ -19,6 +19,7 @@ from pob import POB, PobError
 DECAY_PER_HIT = [4, 5, 7, 10, 12, 15, 18, 21, 25, 29, 34, 39, 45, 51, 58, 66, 75, 85, 95, 108,
                  121, 136, 153, 173, 194, 218, 244, 274, 308, 346, 389, 437, 491, 552, 621, 699,
                  787, 887, 1000, 1128]
+HERALD_HITS = 50  # hits stacked before the explosion in the Herald estimate
 
 KEY_STATS = ["Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "Evasion", "Armour", "Ward",
              "FireResist", "ColdResist", "LightningResist", "ChaosResist",
@@ -172,75 +173,40 @@ def _measure(p: dict, only: list[str] | None = None) -> dict:
 
 
 def herald_estimate(p: dict) -> dict | None:
-    """Estimate of the Herald of Chayula explosion. PoB does not model
-    'Chaos damage per Decay consumed', so this combines PoB's own modifiers with
-    the game's Decay-per-hit table. It is an estimate, not a PoB result."""
-    global _dirty
+    """Herald of Chayula: Decay stacked by hits, then exploded. Calculated in Path of Building's engine with the
+    rules added by third_party/pob-mcp-changes/lua/pob_extensions.lua (Path of Building itself leaves them out)."""
     cfg = p.get("herald") or {}
     groups = _groups()
-    hg = next((g for g in groups if g["enabled"] and g["skill"] == "Herald of Chayula"), None)
-    if not hg:
+    if not any(g["enabled"] and g["skill"] == "Herald of Chayula" for g in groups):
         return None
-    act = POB.call("dash_active_skills")["skills"]
-    lvl = max((a["level"] for a in act if "Herald of Chayula" in a["name"]), default=0)
-    gem = max((a["gemLevel"] for a in act if "Herald of Chayula" in a["name"]), default=0)
-    if not 1 <= lvl <= len(DECAY_PER_HIT):
-        return None
-    base = DECAY_PER_HIT[lvl - 1]
     hit_name = next((n for n in cfg.get("hit_skills", ["Blade Vortex", "Ethereal Knives", "Whirling Blades"])
                      if any(g["enabled"] and g["skill"] == n for g in groups)), None)
-    main = next((g["index"] for g in groups if g["isMain"]), hg["index"])
-    _dirty = True
-    inc, speed = 0.0, None
+    params = {"hits": HERALD_HITS}
     if hit_name:
-        hgix = next(g["index"] for g in groups if g["enabled"] and g["skill"] == hit_name)
-        POB.call("set_main_skill", index=hgix)
-        try:
-            sets = POB.call("set_stat_set", groupIndex=hgix, gemIndex=1).get("statSets") or []
-            if "Blades" in sets:
-                POB.call("set_stat_set", groupIndex=hgix, gemIndex=1, index=sets.index("Blades") + 1)
-        except PobError:
-            pass
-        d = POB.call("dash_decay")
-        inc = d.get("decayInc") or 0
-        more = d.get("decayMore") or 1
-        speed = POB.call("get_stats", fields=["Speed"])["stats"].get("Speed")
-    else:
-        more = 1
-    POB.call("set_main_skill", index=hg["index"])
+        params["hit_skill"] = hit_name
     try:
-        POB.call("set_stat_set", groupIndex=hg["index"], gemIndex=1, index=2)  # Explosion
-    except PobError:
-        pass
-    conf = POB.call("get_config").get("config") or {}
-    saved = {k: conf.get(k) for k in ("conditionEnemyFrozen", "conditionEnemyIgnited", "conditionEnemyCursed",
-                                      "conditionEnemyAlwaysDecayed", "customMods")}
-    for k in list(saved)[:4]:
-        POB.call("set_config", var=k, value=True)
-    a = POB.call("get_stats", fields=["AverageDamage", "CritChance", "CritMultiplier"])["stats"]
-    probe = "Adds 1000 to 1000 Chaos Damage to Attacks"
-    POB.call("set_config", var="customMods", value=((saved["customMods"] + "\n") if saved["customMods"] else "") + probe)
-    b = POB.call("get_stats", fields=["AverageDamage"])["stats"]
-    for k, v in saved.items():
-        POB.call("set_config", var=k, value=v)
-    POB.call("set_main_skill", index=main)
-    mult = ((b.get("AverageDamage") or 0) - (a.get("AverageDamage") or 0)) / 1000.0
-    per_hit_decay = base * (1 + inc / 100.0) * more
-    per_hit_dmg = per_hit_decay * mult
+        r = POB.call("herald_decay", **params)
+    except PobError as e:
+        print("Herald of Chayula calculation failed:", e)
+        return None
+    st, ex = r["stacking"], r["explosion"]
+    lvl, base, speed = st["heraldLevel"], st["baseDecayPerHit"], st.get("usesPerSecond")
+    per_hit = ex["averageHit"] / r["hits"]
     return {
-        "heraldLevel": lvl, "gemLevel": gem, "baseDecayPerHit": base, "decayIncreasedPct": inc,
-        "decayPerHit": round(per_hit_decay), "damagePerDecay": round(mult, 2),
-        "explosionPerHit": round(per_hit_dmg), "hitSkill": hit_name,
+        "heraldLevel": lvl, "baseDecayPerHit": base, "decayIncreasedPct": st["increasedDecayPct"],
+        "decayPerHit": round(st["decayPerHit"]), "damagePerDecay": round(ex["averageHit"] / r["decayConsumed"], 2),
+        "explosionPerHit": round(per_hit), "ignitePerHit": round(ex["igniteTotal"] / r["hits"]), "hitSkill": hit_name,
         "attacksPerSecond": round(speed, 2) if speed else None,
-        "estDps": round(per_hit_dmg * speed) if speed else None,
-        "critChance": a.get("CritChance"), "critMultiplier": a.get("CritMultiplier"),
+        "estDps": round(per_hit * speed) if speed else None,
+        "critChance": ex["critChance"], "critMultiplier": round(ex["critMultiplier"], 2),
         "nextLevelGainPct": round((DECAY_PER_HIT[lvl] / base - 1) * 100, 1) if lvl < len(DECAY_PER_HIT) else None,
         "caveats": [
-            "Estimate: Path of Building does not calculate chaos damage per Decay consumed.",
-            "Ignite on top of the explosion is not included.",
+            f"Calculated for {HERALD_HITS} hits stacked in weapon set {st['weaponSet']} and exploded in weapon set "
+            f"{ex['weaponSet']} on a frozen target. Path of Building leaves this mechanic out; the dashboard adds the "
+            "game's own numbers to its engine.",
             "Real hits per second on a boss are higher than the attack rate if impales and "
             "Living Lightning bolts each count as a hit, so real damage can be well above this.",
-            "Damage per Decay carries roughly +/-20% uncertainty (how PoB scales the test damage).",
+            "Buffs count as Path of Building assumes them (for example Into the Breach at its full bonus).",
         ],
     }
 
@@ -283,7 +249,7 @@ def equipped_items(path: str, itemset: int | None = None) -> list[dict]:
 # The key holds everything the result depends on, plus Path of Building's version (a PoB update recalculates).
 # Builds from My character (custom) are recalculated on each start, as the user asked.
 _OV_DIR = settings.DATA / "cache" / "overview"
-_OV_FORMAT = "1"
+_OV_FORMAT = "2"
 
 
 def pob_version() -> str:
@@ -443,7 +409,7 @@ def enemy_res_impact(pid: str, deltas_all: list[int], deltas_ele: list[int]) -> 
     profile's damage figure. Results are kept on disk until the build file changes."""
     p = settings.profile(pid)
     path = settings.build_path(p)
-    key = json.dumps([pid, path, _mtime(path), deltas_all, deltas_ele, p.get("dps_groups") or [], buffs.signature(p),
+    key = json.dumps([_OV_FORMAT, pid, path, _mtime(path), deltas_all, deltas_ele, p.get("dps_groups") or [], buffs.signature(p),
                       p.get("tree"), p.get("gear"), p.get("skills")])
     if key in _impact_cache:
         return _impact_cache[key]

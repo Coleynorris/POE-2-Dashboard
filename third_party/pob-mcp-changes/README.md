@@ -13,4 +13,8 @@ real calculation engine. `setup.ps1` downloads it at commit `338354156edd2072fc8
   (`new("PassiveSpec"):PassiveSpec(...)`, `new("Item"):Item(...)`), a `set_stat_set` method for skills with several
   stat sets, `add_gem` switches the gem on (`enableGlobal1/2`, `count`; otherwise heralds, auras and marks do
   nothing) and finds gems by game metadata id (as Maxroll and poe2db write them).
+- `lua/pob_extensions.lua` (new): adds mechanics Path of Building has the data for but does not calculate, in memory
+  only: Herald of Chayula's chaos damage per Decay consumed, Chaos Incarnate and Frostfire's bonus per Freeze consumed.
+  Rules that Path of Building gains itself later are left alone.
+- `src/pob_mcp/tools_inspect.py`: the `herald_decay` and `unmodelled_mechanics` tools that use it.
 - `src/pob_mcp/server.py`: a separate LuaJIT is only required when Path of Building has no `lua51.dll`.

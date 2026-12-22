@@ -458,6 +458,14 @@ methods.list_gems = function(params)
 	return { gems = out, total = total, truncated = (total > #out) }
 end
 
+-- Mechanics Path of Building does not calculate yet (see pob_extensions.lua). A failure there must not stop the bridge.
+do
+	local extOk, extErr = pcall(function()
+		assert(loadfile(scriptDir .. "/pob_extensions.lua"))(methods, json, function() return build end, refreshBuild, ensureBuildLoaded)
+	end)
+	if not extOk then stderrPrint("[pob-mcp] extensions not loaded: " .. tostring(extErr)) end
+end
+
 methods.ping = function()
 	return { ok = true, buildLoaded = (build ~= nil and build.calcsTab ~= nil and build.calcsTab.mainOutput ~= nil) }
 end

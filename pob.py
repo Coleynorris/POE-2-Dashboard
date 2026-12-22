@@ -34,16 +34,6 @@ methods.dash_active_skills = function()
 	end
 	return { skills = out }
 end
-methods.dash_decay = function()
-	ensureBuildLoaded()
-	local s = build.calcsTab.mainEnv.player.mainSkill
-	return {
-		name = s.activeEffect.grantedEffect.name,
-		level = s.activeEffect.level,
-		decayInc = s.skillModList:Sum("INC", s.skillCfg, "DecayInflicted"),
-		decayMore = s.skillModList:More(s.skillCfg, "DecayInflicted"),
-	}
-end
 methods.dash_minion_types = function()
 	ensureBuildLoaded()
 	local o = build.calcsTab.mainOutput.Minion
@@ -466,7 +456,7 @@ def _prepare_runtime() -> tuple[Path, Path]:
     if not bridge_src.is_file():
         raise PobError(f"pob-mcp bridge not found at {bridge_src}")
     RUNTIME.mkdir(exist_ok=True)
-    for name in ("json.lua", "pob_lua_host.py"):
+    for name in ("json.lua", "pob_lua_host.py", "pob_extensions.lua"):
         shutil.copyfile(src / name, RUNTIME / name)
     text = bridge_src.read_text(encoding="utf-8")
     marker = "local methods = { }"
