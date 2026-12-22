@@ -837,7 +837,7 @@ async function renderGuideBuilder(el) {
         An assistant (Claude, through Claude Code on this PC) reads them and makes a Path of Building file you can compare your character with. It usually takes several minutes.
         It is told to use only what the sources say and to list what it could not confirm. For a video it can read the title and description only, not what is said in it,
         so a video works best when its description links to a written guide or a Path of Building export.
-        Some sites refuse automated reading (Mobalytics did in testing). When that happens no build is made and you are told what to paste instead. The surest way: use the guide's "Export to Path of Building" button and paste that code or link in the notes or links box.</p></details></section>
+        Some sites refuse automated reading (Mobalytics does; add those guides with "Add a build": it asks you to save the page). When that happens no build is made and you are told what to paste instead. The surest way: use the guide's "Export to Path of Building" button and paste that code or link in the notes or links box.</p></details></section>
     <div class="ggList"><div class="loading" role="status"><span class="spin">Loading earlier guides</span></div></div></div>`;
   $(".ggGo", el).onclick = async () => {
     const btn = $(".ggGo", el), err = $(".ggErr", el); err.textContent = ""; btn.disabled = true;
@@ -998,7 +998,7 @@ async function loadProfiles() {
   const before = new Set(state.profiles.map(p => p.id));
   const wasEmpty = !state.profiles.length;
   state.profiles = d.profiles;
-  state.setups = d.setups || [];
+  state.setups = d.setups || []; state.pagesDir = d.pagesDir;
   if (!prof()) state.profile = (d.profiles[0] || {}).id || null;
   if (wasEmpty && d.profiles.length && before.size === 0 && state.started) { state.loaded = {}; show(state.tab); }
   drawBuilds();
@@ -1006,7 +1006,7 @@ async function loadProfiles() {
   const fresh = before.size ? d.profiles.filter(p => !before.has(p.id)) : [];
   fresh.forEach(p => { const b = $(`#builds button[data-p="${p.id}"]`); if (b) b.classList.add("fresh"); });
   clearTimeout(state.setupTimer);
-  if (state.setups.some(s => s.status === "running")) state.setupTimer = setTimeout(() => loadProfiles().catch(() => {}), 5000);
+  if (state.setups.some(s => s.status === "running" || s.status === "needpage")) state.setupTimer = setTimeout(() => loadProfiles().catch(() => {}), 5000);
 }
 /* ---------- "Add a build" (left rail) ----------
    A link or Path of Building code, plus optional notes and extra sources. The guide builder agent makes the
@@ -1014,16 +1014,40 @@ async function loadProfiles() {
 function drawSetups() {
   const el = $("#setups"); if (!el) return;
   el.innerHTML = (state.setups || []).map(s => {
-    const run = s.status === "running", last = (s.steps || []).slice(-1)[0] || "Starting";
-    return `<div class="setup ${run ? "run" : "bad"}" title="${esc((s.steps || []).join("\n"))}">
+    const run = s.status === "running", wait = s.status === "needpage", last = (s.steps || []).slice(-1)[0] || "Starting";
+    return `<div class="setup ${run ? "run" : wait ? "wait" : "bad"}" title="${esc((s.steps || []).join("\n"))}">
       <div class="sName">${run ? '<span class="spin"></span>' : ""}${esc(s.name)}</div>
-      <div class="sStep small">${run ? esc(last) : `<span class="err">${esc(s.error || "Could not set it up.")}</span>`}</div>
+      <div class="sStep small">${run ? esc(last) : wait ? `${esc(s.error)} <button class="linkBtn sPage" data-job="${s.id}">Save the guide page</button> and the build goes on by itself.` : `<span class="err">${esc(s.error || "Could not set it up.")}</span>`}</div>
       <button class="ghost sDel" data-job="${s.id}">${run ? "Stop" : "Remove"}</button></div>`;
   }).join("");
+  $$(".sPage", el).forEach(b => b.onclick = () => pageDialog(b.dataset.job));
+  // a build that just started waiting for its page: show the steps once, and close them when it goes on
+  const waits = state.setups.filter(s => s.status === "needpage").map(s => s.id), dlg = $("#pageDlg");
+  state.asked = state.asked || new Set();
+  if (dlg.open && !waits.includes(dlg.dataset.job)) dlg.close();
+  const next = waits.find(id => !state.asked.has(id));
+  if (next && !document.querySelector("dialog[open]")) pageDialog(next);
   $$("#setups .sDel", el).forEach(b => b.onclick = async () => {
     if (b.textContent === "Stop" && !confirm("Stop setting up this build?")) return;
     try { await post("/api/builds/remove", { job: b.dataset.job }); await loadProfiles(); } catch (err) { alert(err.message); }
   });
+}
+/** The steps for saving a guide page the app may not read itself. The server watches the folder. */
+function pageDialog(id) {
+  const s = state.setups.find(x => x.id === id), dlg = $("#pageDlg"), msg = $("#pgMsg"); if (!s) return;
+  state.asked.add(id); dlg.dataset.job = id;
+  const err = e => { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; };
+  const go = async body => { msg.textContent = ""; try { await post("/api/builds/page", { job: id, ...body }); dlg.close(); await loadProfiles(); } catch (e) { err(e); } };
+  msg.textContent = ""; $("#pgFile").value = "";
+  $("#pgTitle").textContent = `Save the guide page: ${s.name}`;
+  $("#pgWhy").textContent = s.error || ""; $("#pgDir").textContent = state.pagesDir || "";
+  $("#pgOpen").disabled = !s.pageLink; $("#pgOpen").onclick = () => window.open(s.pageLink, "_blank", "noopener");
+  $("#pgCopy").onclick = async () => { try { await navigator.clipboard.writeText(state.pagesDir); msg.textContent = "Path copied."; } catch { getSelection().selectAllChildren($("#pgDir")); msg.textContent = "Press Ctrl+C to copy the path."; } };
+  $("#pgFolder").onclick = () => post("/api/builds/page", { folder: true }).catch(err);
+  $("#pgFile").onchange = async e => { const f = e.target.files[0]; if (f) go({ page: await f.text(), pageName: f.name }); };
+  $("#pgSkip").onclick = () => go({ skip: true });
+  $(".dlgX", dlg).onclick = () => dlg.close();
+  if (!dlg.open) dlg.showModal();
 }
 function addTab(t) {
   [["B", "abTabB", "abPaneB"], ["X", "abTabX", "abPaneX"]].forEach(([k, tab, pane]) => {
@@ -1041,12 +1065,12 @@ function wireAddBuild() {
   $(".abTabs").onkeydown = e => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const t = $("#abTabB").getAttribute("aria-selected") === "true" ? "X" : "B"; addTab(t); $(t === "B" ? "#abTabB" : "#abTabX").focus(); } };
   $(".abForm", dlg).onsubmit = async e => {
     e.preventDefault();
-    const src = $("#abSrc").value.trim(), msg = $("#abMsg");
-    if (!src) { addTab("B"); msg.innerHTML = '<span class="err">Paste a build link or a Path of Building code.</span>'; $("#abSrc").focus(); return; }
+    const src = $("#abSrc").value.trim(), msg = $("#abMsg"), file = $("#abPage").files[0];
+    if (!src && !file) { addTab("B"); msg.innerHTML = '<span class="err">Paste a build link or a Path of Building code.</span>'; $("#abSrc").focus(); return; }
     $("#abGo").disabled = true; msg.innerHTML = '<span class="spin">Starting</span>';
     try {
-      await post("/api/builds/new", { source: src, name: $("#abName").value, notes: $("#abNotes").value, sources: $("#abSources").value });
-      ["#abSrc", "#abName", "#abNotes", "#abSources"].forEach(s => $(s).value = "");
+      await post("/api/builds/new", { source: src, page: file ? await file.text() : "", pageName: file ? file.name : "", name: $("#abName").value, notes: $("#abNotes").value, sources: $("#abSources").value });
+      ["#abSrc", "#abName", "#abNotes", "#abSources", "#abPage"].forEach(s => $(s).value = "");
       close(); await loadProfiles();
     } catch (err) { msg.innerHTML = `<span class="err">${esc(err.message)}</span>`; $("#abGo").disabled = false; }
   };
@@ -1256,7 +1280,7 @@ async function runSetup(el, b, h) {
 async function welcome(el) {
   el.innerHTML = pageHead("Welcome", "Connect Path of Building and Claude, then add a build.")
     + `<section class="card"><h2>1. Set up</h2><div class="setupList"><span class="spin">Checking</span></div></section>
-      <section class="card"><h2>2. Add your first build</h2><p>Paste a guide link (Maxroll, Mobalytics, poe.ninja, pobb.in, a YouTube video ...) or a Path of Building export code, and optionally notes for the chat. The dashboard sets it up once (a few minutes): Path of Building's numbers, a written guide, and Trial and Waystone advice for that build.</p>
+      <section class="card"><h2>2. Add your first build</h2><p>Paste a guide link (Maxroll, poe.ninja, pobb.in, a YouTube video ...) or a Path of Building export code, and optionally notes for the chat. The dashboard sets it up once (a few minutes): Path of Building's numbers, a written guide, and Trial and Waystone advice for that build.</p>
       <p><button class="primary" id="welcomeAdd">Add a build</button></p>
       <p class="small dim">Your own characters: <b>My character</b> lists the builds saved in Path of Building on this PC and can import a character from poe.ninja.</p></section>`;
   $("#welcomeAdd", el).onclick = () => $("#addBuild").click();

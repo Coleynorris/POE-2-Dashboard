@@ -535,15 +535,23 @@ table.cmp td.num.up, table.cmp td.num.down { font-weight: 600; }
 .setup .sName { font-weight: 600; color: var(--text); display: flex; gap: 6px; align-items: center; min-width: 0; overflow-wrap: anywhere; }
 .setup .sStep { grid-column: 1; color: var(--dim); overflow-wrap: anywhere; }
 .setup .sDel { grid-column: 2; grid-row: 1 / span 2; min-height: 26px; padding: 0 var(--s2); font-size: var(--f-xs); }
-#addDlg, #setupDlg { width: min(640px, 94vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--shell); color: var(--text);
+#addDlg, #setupDlg, #pageDlg { width: min(640px, 94vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--shell); color: var(--text);
   box-shadow: 0 24px 64px rgba(0, 0, 0, .6); }
-#addDlg::backdrop, #setupDlg::backdrop { background: rgba(0, 0, 0, .6); }
+#addDlg::backdrop, #setupDlg::backdrop, #pageDlg::backdrop { background: rgba(0, 0, 0, .6); }
 .abForm { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s4) var(--s5) var(--s4); }
 .dlgHead { display: flex; align-items: center; gap: var(--s2); }
 .dlgHead h2 { flex: 1; margin: 0; font-size: var(--f-xl); }
 .dlgX { width: 34px; padding: 0; font-size: 1.3rem; }
 .abTabs { align-self: flex-start; }
-.abPane textarea, .abPane input { width: 100%; }
+.abPane textarea, .abPane input, #pgFile { width: 100%; }
+.pgWhy { margin: 0; }
+.pgSteps { margin: 0; padding-left: 1.4em; display: grid; gap: var(--s2); }
+.pgPath { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s1); }
+.pgPath code { flex: 1 1 260px; overflow-wrap: anywhere; user-select: all; padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--r2); }
+.setup.wait { border-color: var(--accent-deep); }
+.setup.wait .sStep { grid-column: 1 / -1; }
+.setup.wait .sDel { grid-row: 1; }
+.setup.wait .sPage { text-align: left; }
 .dlgFoot { display: flex; align-items: center; gap: var(--s2); justify-content: flex-end; margin-top: var(--s2); }
 .dlgFoot #abMsg { margin-right: auto; }
 

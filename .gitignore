@@ -10,6 +10,7 @@ data/*
 !data/advice.json
 chat/
 runtime/
+Saved pages/
 
 # Knowledge base contents (rebuilt from the sources by kb/update.py)
 kb/kb.sqlite

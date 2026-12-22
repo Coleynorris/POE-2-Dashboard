@@ -56,10 +56,15 @@ Totals are shown per gear stage.
 
 ### Add any build from a guide
 
-Paste a guide link (Maxroll, Mobalytics, poe.ninja, pobb.in, a YouTube video ...) or a Path of Building code, plus
+Paste a guide link (Maxroll, poe.ninja, pobb.in, a YouTube video ...) or a Path of Building code, plus
 optional notes. Claude makes the Path of Building file (or rebuilds it from the guide when there is no export) and
 writes a short guide. It also writes the Trial / Waystone advice. The work is done once, and after that the build
 opens instantly.
+
+Some sites, such as Mobalytics, do not let programs read their pages. The app then asks you to save the guide page
+with Ctrl+S in its **Saved pages** folder, and goes on by itself when the page is there. When the page holds the build
+as data (Mobalytics does), its gear, gems and passive tree are used as they are. Otherwise Claude rebuilds the build
+from what the page says, and lists what it had to estimate.
 
 ![Add a build dialog](docs/images/add-build.jpg)
 

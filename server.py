@@ -27,6 +27,7 @@ import dps
 import guidegen
 import icons
 import library
+import pages
 import prices
 import reference
 import settings
@@ -75,9 +76,9 @@ def _profiles() -> dict:
         ps.append({"id": p["id"], "name": p["name"], "kind": p.get("kind"), "summary": p.get("summary"),
                    "file": p["file"], "fileExists": path.is_file(), "guides": p.get("guides", []),
                    "dpsGroups": p.get("dps_groups", []), "character": _linked(p), "added": bool(p.get("added"))})
-    setups = [{k: j.get(k) for k in ("id", "name", "status", "error", "steps", "started", "links")}
+    setups = [{k: j.get(k) for k in ("id", "name", "status", "error", "steps", "started", "links", "pageLink")}
               for j in guidegen.jobs() if j.get("profile") and not j.get("dismissed") and j["status"] != "done"]
-    return {"profiles": ps, "setups": setups, "buildFiles": files, "buildsDir": str(bdir), "league": settings.get("league")}
+    return {"profiles": ps, "setups": setups, "pagesDir": str(pages.DIR), "buildFiles": files, "buildsDir": str(bdir), "league": settings.get("league")}
 
 
 async def api_profiles(request: Request):
@@ -586,11 +587,16 @@ async def api_builds_new(request: Request):
     """The rail's "Add a build": a link or Path of Building code, plus the user's extra info and sources.
     The guide builder makes the build file and a written guide, then the build joins the rail."""
     body = await request.json()
-    src = str(body.get("source") or "").strip()
-    if not src:
+    src, saved = str(body.get("source") or "").strip(), str(body.get("page") or "")
+    if not src and not saved:
         return fail("Paste a build link or a Path of Building code first.")
     links, code = [], None
-    if re.match(r"^https?://\S+$", src):
+    if saved:
+        saved = pages.load(saved.encode("utf-8"), str(body.get("pageName") or ""))
+        links = [u for u in [src if re.match(r"^https?://\S+$", src) else "", pages.url_of(saved)] if u]
+        if len(links) == 2 and pages._same(*links):
+            links = links[:1]
+    elif re.match(r"^https?://\S+$", src):
         links.append(src)
     elif re.fullmatch(r"[A-Za-z0-9_\-+/=\s]{200,}", src):
         code = re.sub(r"\s+", "", src)
@@ -600,7 +606,7 @@ async def api_builds_new(request: Request):
     extra = [u for u in re.findall(r"https?://\S+", str(body.get("sources") or "")) if u not in links]
     try:
         job = await run_in_threadpool(guidegen.start, links + extra, str(body.get("notes") or ""),
-                                      str(body.get("name") or ""), None, True, code)
+                                      str(body.get("name") or ""), None, True, code, saved or None)
     except ValueError as e:
         return fail(str(e))
     return ok(job)
@@ -616,6 +622,24 @@ async def api_builds_remove(request: Request):
     except (ValueError, KeyError) as e:
         return fail(str(e))
     return ok({"ok": True})
+
+
+async def api_builds_page(request: Request):
+    """A build that waits for a saved guide page: open the folder, hand the page over, or go on without it."""
+    body = await request.json()
+    try:
+        if body.get("folder"):
+            pages.DIR.mkdir(parents=True, exist_ok=True)
+            os.startfile(pages.DIR)
+            return ok({"ok": True})
+        page = str(body.get("page") or "")
+        if page:
+            page = pages.load(page.encode("utf-8"), str(body.get("pageName") or ""))
+        elif not body.get("skip"):
+            return fail("Choose the saved page first.")
+        return ok(await run_in_threadpool(guidegen.resume, str(body.get("job") or ""), page or None))
+    except (ValueError, KeyError) as e:
+        return fail(str(e))
 
 
 async def api_builds_copy(request: Request):
@@ -856,6 +880,7 @@ app = Starlette(routes=[
     Route("/api/builds/import", api_builds_import, methods=["POST"]),
     Route("/api/builds/copy", api_builds_copy, methods=["POST"]),
     Route("/api/builds/new", api_builds_new, methods=["POST"]),
+    Route("/api/builds/page", api_builds_page, methods=["POST"]),
     Route("/api/builds/remove", api_builds_remove, methods=["POST"]),
     Route("/api/builds/refresh", api_builds_refresh, methods=["POST"]),
     Route("/api/guidegen", api_guidegen, methods=["GET", "POST"]),
@@ -894,4 +919,5 @@ if __name__ == "__main__":
     threading.Thread(target=_refresh_kb, daemon=True).start()
     threading.Thread(target=_warm_guides, daemon=True).start()
     guidegen.PREPARE = prepare_profile
+    threading.Thread(target=pages.watch, args=(guidegen.take_page, lambda: bool(guidegen._running)), daemon=True).start()
     uvicorn.run(app, host="127.0.0.1", port=int(settings.get("port")), log_level="warning")

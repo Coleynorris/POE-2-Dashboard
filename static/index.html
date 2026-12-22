@@ -15,6 +15,19 @@
   <div class="abForm"><div class="dlgHead"><h2 id="suTitle">Setup</h2><button type="button" class="ghost dlgX" aria-label="Close">&times;</button></div>
     <div class="setupList"></div></div>
 </dialog>
+<dialog id="pageDlg" aria-labelledby="pgTitle">
+  <div class="abForm"><div class="dlgHead"><h2 id="pgTitle">Save the guide page</h2><button type="button" class="ghost dlgX" aria-label="Close">&times;</button></div>
+    <p id="pgWhy" class="pgWhy"></p>
+    <ol class="pgSteps">
+      <li><button type="button" class="linkBtn" id="pgOpen">Open the guide</button> in your browser. Pick the version you want and scroll through the page once.</li>
+      <li>Press <kbd>Ctrl</kbd>+<kbd>S</kbd>.</li>
+      <li>Save it in this folder. You can paste the path into the save window:
+        <div class="pgPath"><code id="pgDir"></code><button type="button" class="ghost" id="pgCopy">Copy path</button><button type="button" class="ghost" id="pgFolder">Open folder</button></div></li>
+    </ol>
+    <p class="note">The build goes on by itself when the page is there. You can close this window. If the page has no ready build, Claude rebuilds it from the gear, gems and passives on the page.</p>
+    <label class="fl">Saved it somewhere else? Choose the file<input type="file" id="pgFile" accept=".html,.htm,.mhtml,.mht"></label>
+    <div class="dlgFoot"><span id="pgMsg" class="small" role="status"></span><button type="button" class="ghost" id="pgSkip">Go on without the page</button></div></div>
+</dialog>
 <dialog id="addDlg" aria-labelledby="abTitle">
   <form class="abForm" method="dialog">
     <div class="dlgHead"><h2 id="abTitle">Add a build</h2><button type="button" class="ghost dlgX" aria-label="Close">&times;</button></div>
@@ -24,7 +37,9 @@
     </div>
     <div id="abPaneB" role="tabpanel" aria-labelledby="abTabB" class="abPane">
       <label class="fl">Build link or Path of Building code<textarea id="abSrc" rows="5" spellcheck="false" placeholder="https://... or the long Path of Building code"></textarea></label>
-      <p class="note">Works with a Path of Building code; a pobb.in, poe.ninja, maxroll.gg, poe2db.tw/pob, pastebin or rentry link; a build guide page (Maxroll, Mobalytics, ...); or a YouTube video. When the source has no Path of Building export, the agent rebuilds the build from the guide and lists what it could not confirm.</p>
+      <p class="note">Works with a Path of Building code; a pobb.in, poe.ninja, maxroll.gg, poe2db.tw/pob, pastebin or rentry link; a build guide page (Maxroll, ...); or a YouTube video. When the source has no Path of Building export, the agent rebuilds the build from the guide and lists what it could not confirm.</p>
+      <p class="note">If a site does not let the app read it (Mobalytics, for example), the app asks you to save the page with Ctrl+S and goes on from there.</p>
+      <label class="fl">Already saved the guide page? Choose the file<input type="file" id="abPage" accept=".html,.htm,.mhtml,.mht"></label>
       <label class="fl">Name (optional)<input id="abName" maxlength="60" placeholder="Taken from the guide when empty"></label>
     </div>
     <div id="abPaneX" role="tabpanel" aria-labelledby="abTabX" class="abPane" hidden>
