@@ -171,6 +171,13 @@ the build file in data/imports, the written guide in chat/builds/<id>.md). Its c
 standing instructions (`user_notes`), the written guide (`brief`), the guide links and the videos. Added builds
 have a small x in the list to take them off it (`POST /api/builds/remove`; the file is kept).
 
+Saved guide pages (`pages.py`): a web link is asked for once, openly. When the site refuses programs, or the gear or
+tree could not be read, the build gets the status `needpage` and the page shows how to save the guide. `pages.watch`
+looks at the `Saved pages` folder every 2 seconds, takes a file once it has stopped growing, and continues the waiting
+build with the same address (or starts a new one). `pages.read` uses a Path of Building code or a Mobalytics planner
+(`mobalytics.py`) as it is; otherwise Claude gets the page's text, picture names and planner data and rebuilds the
+build. A finished file without worn gear or a main passive tree is deleted and never listed (`guidegen._missing`).
+
 Videos: `youtube.py --frames` downloads a 480p copy to a temporary folder, cuts one still every ~20 s (at most 120)
 with ffmpeg and deletes the copy; `chat/videos/<id>-frames.md` lists each still with what is said at that moment.
 `youtube.py --at 4:58` downloads only a few seconds at up to 1080p for a sharp still (to read gear, gems, the tree

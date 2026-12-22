@@ -4,6 +4,8 @@ A Windows app for your Path of Exile 2 builds. It runs on your own PC and uses *
 Path of Building** for every number, plus a **Claude Opus chat** that has a PoE 2 reference library: patch notes,
 uniques, gems, passives, mod tiers, poe.ninja prices and poe2db.
 
+**[Download the latest version](../../releases/latest)** · [How to install](#install-the-app) · [Add a build from a guide](#add-any-build-from-a-guide)
+
 ## What it's for
 
 You follow a build guide and want quick answers while you play. Is my character on track? Which Trial of Chaos or
@@ -25,7 +27,7 @@ it runs again when the build's skills, supports, uniques or guide change. If the
 write that under **How do you really play it on a boss?** and press **Ask Claude again**; do the same after a big passive
 tree change.
 
-![Overview: passive tree, equipment and damage of a guide build](docs/images/overview.jpg)
+![Overview: passive tree, equipment and damage of a guide build](docs/images/overview.webp)
 
 ### Items: game-style cards, upgrade checks and trade search
 
@@ -33,9 +35,9 @@ Hover an item for its full text. Paste an item (Ctrl+C in game) into **Item prev
 scale button on each item opens a trade search. Each mod has a slider whose range comes from the tiers that base
 can roll at that item level. **Search on trade** opens the official trade site with the search filled in.
 
-![Item hover card](docs/images/item-card.jpg)
+![Item hover card](docs/images/item-card.webp)
 
-![Trade search panel with realistic min / max per modifier](docs/images/trade-search.jpg)
+![Trade search panel with the values each modifier can roll](docs/images/trade-search.webp)
 
 ### Trial of Chaos and Waystone advice for this build
 
@@ -43,16 +45,16 @@ Every modifier is rated avoid / risky / ok / free for the selected build, with w
 energy shield 4176 to 2714"). The advice is written once from the guide's own sources, including videos. Ratings the
 guide's author gave are marked.
 
-![Trial of Chaos modifiers rated for a minion build](docs/images/trials.jpg)
+![Trial of Chaos modifiers rated for a minion build](docs/images/trials.webp)
 
-![Waystone modifiers rated for the same build](docs/images/waystones.jpg)
+![Waystone modifiers rated for the same build](docs/images/waystones.webp)
 
 ### Prices
 
 The build's uniques, runes and currency at today's prices, from the official trade site and the Currency Exchange.
 Totals are shown per gear stage.
 
-![Prices of a build's gear at each stage](docs/images/prices.jpg)
+![Prices of a build's gear at one stage, with the total](docs/images/prices.webp)
 
 ### Add any build from a guide
 
@@ -61,12 +63,28 @@ optional notes. Claude makes the Path of Building file (or rebuilds it from the 
 writes a short guide. It also writes the Trial / Waystone advice. The work is done once, and after that the build
 opens instantly.
 
-Some sites, such as Mobalytics, do not let programs read their pages. The app then asks you to save the guide page
-with Ctrl+S in its **Saved pages** folder, and goes on by itself when the page is there. When the page holds the build
-as data (Mobalytics does), its gear, gems and passive tree are used as they are. Otherwise Claude rebuilds the build
-from what the page says, and lists what it had to estimate.
+![Add a build: paste a link or a Path of Building code](docs/images/add-build.webp)
 
-![Add a build dialog](docs/images/add-build.jpg)
+**Sites that refuse programs.** Some sites, such as Mobalytics, do not let programs read their pages. The app does not
+work around that. It asks you for the page instead:
+
+1. Paste the link as usual. A window opens with the steps.
+2. Press **Open the guide**, pick the version you want, and scroll through the page once.
+3. Press **Ctrl+S** and save the page in the **Saved pages** folder the window shows. You can also choose a file you
+   saved somewhere else.
+4. The build goes on by itself as soon as the page is there.
+
+![The app asks you to save the guide page and shows the folder](docs/images/save-page.webp)
+
+What you get depends on what the page holds:
+
+| The saved page has | Result |
+|---|---|
+| a build planner's data (Mobalytics) or a Path of Building code | the gear, gems and passive tree as the guide has them. Mobalytics guides keep every version, to switch between on Overview |
+| only text that names the items, gems and passives | Claude rebuilds the build in Path of Building. Values the guide does not give are estimates, and the written guide lists them under "Could not confirm" |
+| no gear or no passives | no build is added, and the app says what is missing |
+
+If the guide has a "Copy PoB" button, pasting that code is always the most exact way.
 
 ### A PoE 2 expert chat that knows your build
 
@@ -75,7 +93,7 @@ answers: the local knowledge base (patch notes, uniques, gems, passives, mod tie
 and Path of Building to calculate swaps. It also has the crafting skill, and it can read YouTube guides, including
 stills from the video.
 
-![Chat answer: patch notes, both guide versions with video timestamps, and an honest "no price today"](docs/images/chat.jpg)
+![Chat answer: each modifier of the dagger taken off in Path of Building to see which one matters most](docs/images/chat.webp)
 
 Windows only (Path of Building is a Windows program).
 
@@ -93,6 +111,8 @@ Windows only (Path of Building is a Windows program).
    Claude Code** runs Anthropic's installer first). The chat, the DPS and the guides use your own Claude plan. The
    dashboard never sees your login.
 5. Press **Add a build** and paste a guide link.
+
+![First start: Path of Building and Claude connected, ready to add a build](docs/images/setup.webp)
 
 The **Setup** button at the bottom left opens the same screen later, with optional extras (yt-dlp and ffmpeg for YouTube guides,
 Git for Claude's command tool). The knowledge base is usable after
@@ -215,6 +235,7 @@ copy.
 |---|---|---|
 | `data\` | your build list, imported builds, calculated views, prices, advice, log | no (`.gitignore`), except `data\advice.json` (example ratings) |
 | `chat\` | chat history, written guides, attachments, video notes | no |
+| `Saved pages\` | guide pages you saved for the app to read | no |
 | `kb\kb.sqlite` | the knowledge base (rebuilt from the sources) | no |
 | `.venv\`, `vendor\` | Python environment, pob-mcp, poe2-mcp-server (made by setup) | no |
 | `.env` | your settings and optional login token | no |
@@ -243,6 +264,7 @@ through Claude Code. Trade links open in your browser.
 | `pob.py`, `build.py`, `buffs.py` | Path of Building engine, calculations, which buffs count in the damage |
 | `dps.py` | the DPS on the Overview: Claude writes the damage rotation, Path of Building's engine calculates each step |
 | `guidegen.py`, `tips.py` | Add a build (Claude builds the PoB file and guide), Trial / Waystone advice |
+| `pages.py`, `mobalytics.py` | guide pages you saved: the watched folder, and turning a page's planner data into a Path of Building file |
 | `chat.py`, `youtube.py` | the chat, YouTube transcripts and stills |
 | `prices.py`, `trade.py`, `reference.py`, `icons.py`, `library.py` | prices, trade links, modifier lists, pictures, build import |
 | `trade_mcp.py` | the chat's read-only trade search (real listings from the official trade site, no login) |
