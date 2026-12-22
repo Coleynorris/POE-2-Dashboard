@@ -23,12 +23,14 @@ from starlette.staticfiles import StaticFiles
 import buffs
 import build
 import chat
+import dps
 import guidegen
 import icons
 import library
 import prices
 import reference
 import settings
+import appsetup
 import tips
 import trade
 
@@ -84,10 +86,11 @@ async def api_profiles(request: Request):
 
 def _health() -> dict:
     """What the first-run screen checks: every piece the dashboard needs, and where it looked."""
-    import shutil as sh
     pob = Path(settings.get("pob_dir"))
     bdir = Path(settings.get("builds_dir"))
-    kb = Path(settings.get("kb_dir")) / "kb.sqlite"
+    kb = settings.kb_db_dir() / "kb.sqlite"
+    app = bool(settings.APP)
+    appsetup.refresh_path()
     p2 = Path(settings.get("poe2_mcp_dir")) / "dist" / "index.js"
     pm = Path(settings.get("pob_mcp_dir")) / "lua" / "pob_bridge.lua"
     try:
@@ -101,26 +104,51 @@ def _health() -> dict:
     except BaseException:
         ff = False
     checks = [
-        {"name": "Path of Building (PoE2)", "ok": (pob / "lua51.dll").is_file(), "need": True, "where": str(pob),
-         "fix": "Install Path of Building Community (PoE2), or set POB_DIR in .env to its folder."},
+        {"name": "Path of Building (PoE2)", "ok": settings.is_pob(pob), "need": True, "where": str(pob),
+         "act": "pob", "fix": "It was not found on its own. Install Path of Building Community (PoE2), or select its folder."},
         {"name": "Path of Building builds folder", "ok": bdir.is_dir(), "need": False, "where": str(bdir),
-         "fix": "Save a build in Path of Building once, or set POB_BUILDS_DIR in .env."},
+         "act": "builds", "fix": "Save a build in Path of Building once, or select the folder it saves builds in."},
         {"name": "pob-mcp (Path of Building engine bridge)", "ok": pm.is_file(), "need": True, "where": str(pm.parent.parent),
-         "fix": "Run setup.ps1."},
+         "fix": "Install the app again." if app else "Run setup.ps1."},
         {"name": "PoE 2 knowledge base", "ok": kb.is_file() and kb.stat().st_size > 0, "need": False, "where": str(kb),
-         "fix": "Run setup.ps1, or: .venv\\Scripts\\python kb\\update.py (the dashboard also builds it within an hour)."},
-        {"name": "poe2 MCP server (poe.ninja, poe2db, wiki)", "ok": p2.is_file() and bool(sh.which("node")), "need": False,
-         "where": str(p2), "fix": "Install Node.js 22+, then run setup.ps1."},
+         "fix": "It is built when the dashboard first starts (a few minutes)."},
+        {"name": "poe2 MCP server (poe.ninja, poe2db, wiki)", "ok": p2.is_file() and bool(settings.node_exe()), "need": False,
+         "where": str(p2), "fix": "Install the app again." if app else "Install Node.js 22+, then run setup.ps1."},
         {"name": "yt-dlp (chat reads YouTube videos)", "ok": ytdlp, "need": False, "where": "",
-         "fix": "winget install yt-dlp.yt-dlp"},
+         "act": "ytdlp", "fix": "Optional: lets the chat read YouTube guides."},
         {"name": "ffmpeg (chat looks at video stills)", "ok": ff, "need": False, "where": "",
-         "fix": "winget install Gyan.FFmpeg"},
+         "act": "ffmpeg", "fix": "Optional: lets the chat see what is on screen in a video."},
+        {"name": "Git for Windows (Claude's command tool)", "ok": appsetup.git_ok(), "need": False, "where": "",
+         "act": "git", "fix": "Claude uses it to run the video reader and the crafting odds scripts."},
     ]
     return {"checks": checks, "chat": chat.status(), "league": settings.get("league")}
 
 
 async def api_health(request: Request):
     return await safe(_health)
+
+
+async def api_app(request: Request):
+    return await safe(appsetup.info)
+
+
+async def api_setup(request: Request):
+    """The setup buttons: select a folder, open an installer or Claude's own sign-in in a window."""
+    body = await request.json()
+    if body.get("folder"):
+        def change():
+            r = appsetup.set_folder(str(body["folder"]), str(body.get("path") or ""))
+            with build.POB.lock:
+                build.POB.stop()      # the engine starts again from the new folder
+            return r
+        return await safe(change)
+    return await safe(appsetup.run, str(body.get("run") or ""))
+
+
+async def api_app_stop(request: Request):
+    """The app window asks an older version of the server, still running after an update, to stop."""
+    threading.Timer(0.3, _stop_everything).start()
+    return ok({"stopping": True})
 
 
 async def api_profile_save(request: Request):
@@ -141,8 +169,24 @@ async def api_profile_save(request: Request):
 
 async def api_overview(request: Request):
     q = request.query_params
-    return await safe(build.overview, q["profile"], _int(q.get("spec")), _int(q.get("itemset")),
-                      q.get("refresh") == "1", _int(q.get("ws")), _int(q.get("skillset")))
+
+    def run():
+        view = _int(q.get("spec")), _int(q.get("itemset")), _int(q.get("skillset"))
+        ov = build.overview(q["profile"], view[0], view[1], q.get("refresh") == "1", _int(q.get("ws")), view[2])
+        return {**ov, "dpsNotes": settings.profile(q["profile"]).get("dps_notes") or "",
+                "dpsJob": dps.status(q["profile"], *view)}     # starts Claude's calculation when there is none yet
+    return await safe(run)
+
+
+async def api_dps(request: Request):
+    """GET: how far Claude's damage calculation for this view is. POST: let Claude do it again."""
+    again = request.method == "POST"
+    q = await request.json() if again else request.query_params
+    if again and isinstance(q.get("notes"), str):
+        # how the user plays, in their own words; a changed note means a new calculation
+        await run_in_threadpool(settings.save_profile, str(q["profile"]), {"dps_notes": q["notes"].strip()[:1500]})
+    return await safe(dps.status, str(q["profile"]), _int(q.get("spec")), _int(q.get("itemset")), _int(q.get("skillset")),
+                      False, again)
 
 
 async def api_preview(request: Request):
@@ -449,7 +493,7 @@ def _price_entries(pid: str) -> list[dict]:
                 if k not in seen:
                     seen.add(k)
                     entries.append({"group": title, "label": it["name"], "slot": it["slot"], "kind": "unique",
-                                    "name": it["name"], "icon": it["name"], "tip": _tip(it)})
+                                    "name": it["name"], "icon": it["base"] if it["name"] == "Planner Item" else it["name"], "tip": _tip(it)})
             elif it["rarity"] in ("RARE", "MAGIC"):
                 entries.append({"group": title, "label": it["name"], "slot": it["slot"],
                                 "kind": "manual", "mods": it["mods"][:8], "tip": _tip(it),
@@ -711,7 +755,7 @@ async def api_alive(request: Request):
 
 def _stop_everything() -> None:
     """End this process and every process it started."""
-    print(time.strftime("%Y-%m-%d %H:%M:%S"), "last tab closed: stopping", flush=True)
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), "stopping", flush=True)
     try:
         subprocess.Popen(["taskkill", "/PID", str(os.getpid()), "/T", "/F"], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -732,8 +776,8 @@ def _watch_tabs() -> None:
             gone_since = None
             continue
         gone_since = gone_since or now
-        # a guide being built was started on purpose and takes minutes: let it finish first
-        if now - gone_since >= TAB_GRACE and not guidegen._running:
+        # a guide being built or a damage calculation takes minutes of Claude's work: let it finish first
+        if now - gone_since >= TAB_GRACE and not guidegen._running and not dps.busy():
             _stop_everything()
 
 
@@ -791,8 +835,12 @@ app = Starlette(routes=[
     Route("/", index),
     Route("/api/profiles", api_profiles),
     Route("/api/health", api_health),
+    Route("/api/app", api_app),
+    Route("/api/app/stop", api_app_stop, methods=["POST"]),
+    Route("/api/setup", api_setup, methods=["POST"]),
     Route("/api/profiles/{pid}", api_profile_save, methods=["POST"]),
     Route("/api/overview", api_overview),
+    Route("/api/dps", api_dps, methods=["GET", "POST"]),
     Route("/api/preview", api_preview, methods=["POST"]),
     Route("/api/buffs", api_buffs, methods=["GET", "POST"]),
     Route("/api/treegraph", api_treegraph),
@@ -835,10 +883,12 @@ def _refresh_kb() -> None:
             print("knowledge base refresh failed:", e)
         time.sleep(3600)
 
+
 if __name__ == "__main__":
     import sys
+    settings.prepare_home()
     if sys.stderr is None or sys.stdout is None:  # started without a console window (pythonw)
-        log = open(Path(__file__).parent / "data" / "server.log", "a", encoding="utf-8", buffering=1)
+        log = open(settings.DATA / "server.log", "a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stderr = log
     threading.Thread(target=_watch_tabs, daemon=True).start()
     threading.Thread(target=_refresh_kb, daemon=True).start()

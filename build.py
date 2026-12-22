@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import buffs
+import dps
 import settings
 from pob import POB, PobError
 
@@ -34,6 +35,7 @@ SKILL_FIELDS = ["TotalDPS", "FullDPS", "AverageHit", "AverageDamage", "Speed", "
 _cache: dict[tuple, dict] = {}
 _cache_lock = threading.Lock()
 _dirty = False  # engine state differs from the file on disk
+_rotation: dict | None = None  # Claude's damage rotation for the build loaded in the engine (see dps.py)
 
 
 def _mtime(path: str) -> float:
@@ -46,7 +48,8 @@ GEN = 0  # goes up every time the engine reloads a build
 def _fresh(path: str, spec: int | None = None, itemset: int | None = None, weaponset: int | None = None,
            skillset: int | None = None) -> None:
     """Load the file from disk and select the requested tree / item set / weapon set / skill set."""
-    global _dirty, GEN
+    global _dirty, GEN, _rotation
+    _rotation = None
     POB.load_file(path, force=True)
     GEN += 1
     _dirty = False
@@ -96,8 +99,10 @@ def _stage(p: dict, path: str) -> tuple[int | None, int | None, int | None]:
 def _prepare(p: dict, path: str, spec: int | None = None, itemset: int | None = None,
              weaponset: int | None = None, skillset: int | None = None) -> dict:
     """Load the build and switch on the buffs the dashboard counts (see buffs.py)."""
+    global _rotation
     dspec, dset, dskills = _stage(p, path)
     _fresh(path, spec or dspec, itemset or dset, weaponset, skillset or dskills)
+    _rotation = dps.load(dps.signature(p, path, spec, itemset, skillset))
     d = buffs.decide(p, path, buffs.variant(p, spec, itemset, skillset))
     buffs.apply(d)
     return d
@@ -161,12 +166,20 @@ def _default_dps_groups(p: dict, rows: list[dict]) -> list[str]:
 def _measure(p: dict, only: list[str] | None = None) -> dict:
     """The profile's damage figure in the engine's current state. `only` limits
     the recalculation to those skills (used for fast what-if comparisons)."""
+    claude = None
+    if _rotation:
+        try:
+            claude = dps.evaluate(_rotation, opener=only is None)
+        except (ValueError, PobError) as e:
+            print("rotation not calculated:", p["id"], e)
+    if claude and only is not None:
+        return {"rows": [], "included": only, "total": 0, "claude": claude}
     if p.get("kind") == "herald" and only is not None:
         return {"rows": [], "included": [], "total": 0, "herald": herald_estimate(p)}
     rows = _skill_table(_groups(), only)
     inc = only if only is not None else _default_dps_groups(p, rows)
     total = sum(r["dps"] for r in rows if r["skill"] in inc)
-    out = {"rows": rows, "included": inc, "total": total}
+    out = {"rows": rows, "included": inc, "total": total, "claude": claude}
     if p.get("kind") == "herald":
         out["herald"] = herald_estimate(p)
     return out
@@ -249,7 +262,7 @@ def equipped_items(path: str, itemset: int | None = None) -> list[dict]:
 # The key holds everything the result depends on, plus Path of Building's version (a PoB update recalculates).
 # Builds from My character (custom) are recalculated on each start, as the user asked.
 _OV_DIR = settings.DATA / "cache" / "overview"
-_OV_FORMAT = "2"
+_OV_FORMAT = "3"
 
 
 def pob_version() -> str:
@@ -282,7 +295,7 @@ def is_saved(pid: str) -> bool:
     p = settings.profile(pid)
     path = settings.build_path(p)
     key = (pid, path, _mtime(path), None, None, None, None, p.get("tree"), p.get("gear"), p.get("skills"),
-           tuple(p.get("dps_groups") or []), buffs.signature(p))
+           tuple(p.get("dps_groups") or []), buffs.signature(p), dps.stamp(dps.signature(p, path)))
     return _ov_file(p, key).is_file()
 
 
@@ -291,7 +304,7 @@ def overview(pid: str, spec: int | None = None, itemset: int | None = None, forc
     p = settings.profile(pid)
     path = settings.build_path(p)
     key = (pid, path, _mtime(path), spec, itemset, weaponset, skillset, p.get("tree"), p.get("gear"), p.get("skills"),
-           tuple(p.get("dps_groups") or []), buffs.signature(p))
+           tuple(p.get("dps_groups") or []), buffs.signature(p), dps.stamp(dps.signature(p, path, spec, itemset, skillset)))
     keep = not p.get("custom")
     with _cache_lock:
         if not force and key in _cache:
@@ -346,7 +359,7 @@ def overview(pid: str, spec: int | None = None, itemset: int | None = None, forc
     res = {"profile": pid, "name": p["name"], "kind": p.get("kind"), "custom": bool(p.get("custom")),
            "tree": tree, "file": path, "fileModified": _mtime(path), "character": char,
            "specs": specs, "itemSets": isets, "skillSets": ssets, "stats": stats, "skills": m["rows"],
-           "included": m["included"], "totalDps": m["total"], "herald": m.get("herald"),
+           "included": m["included"], "totalDps": m["total"], "herald": m.get("herald"), "claude": m.get("claude"),
            "damageTypes": mtypes, "items": equipped_items(path, itemset or isets.get("activeItemSet")),
            "gear": gear, "weaponSet": wset, "buffs": buffs.summary(bd), "buffsKey": bd["key"],
            "headline": _headline(p, m)}
@@ -360,6 +373,8 @@ def overview(pid: str, spec: int | None = None, itemset: int | None = None, forc
 
 
 def _headline(p: dict, m: dict) -> float:
+    if m.get("claude"):
+        return float(m["claude"]["dps"])
     if p.get("kind") == "herald" and m.get("herald") and m["herald"].get("explosionPerHit"):
         return float(m["herald"]["explosionPerHit"])
     return float(m["total"])
@@ -381,6 +396,8 @@ def preview_item(pid: str, text: str, slot: str | None = None) -> dict:
         after_s = POB.call("get_stats", fields=KEY_STATS)["stats"]
         after = _measure(p)
         _fresh(path)
+    if not (before.get("claude") and after.get("claude")):     # compare like with like
+        before["claude"] = after["claude"] = None
     diffs = []
     for k in KEY_STATS:
         a, b = before_s.get(k), after_s.get(k)
@@ -393,11 +410,12 @@ def preview_item(pid: str, text: str, slot: str | None = None) -> dict:
             skills.append({"skill": r["skill"], "before": bm[r["skill"]], "after": r["dps"]})
     return {"equipped": eq, "totalBefore": before["total"], "totalAfter": after["total"],
             "heraldBefore": before.get("herald"), "heraldAfter": after.get("herald"),
+            "claudeBefore": before["claude"], "claudeAfter": after["claude"],
             "headlineBefore": _headline(p, before), "headlineAfter": _headline(p, after),
             "statDiffs": diffs, "skillDiffs": skills}
 
 
-_IMPACT_FILE = Path(__file__).parent / "data" / "cache" / "impacts.json"
+_IMPACT_FILE = settings.DATA / "cache" / "impacts.json"
 try:
     _impact_cache: dict[str, dict] = json.loads(_IMPACT_FILE.read_text(encoding="utf-8"))
 except Exception:
@@ -410,7 +428,7 @@ def enemy_res_impact(pid: str, deltas_all: list[int], deltas_ele: list[int]) -> 
     p = settings.profile(pid)
     path = settings.build_path(p)
     key = json.dumps([_OV_FORMAT, pid, path, _mtime(path), deltas_all, deltas_ele, p.get("dps_groups") or [], buffs.signature(p),
-                      p.get("tree"), p.get("gear"), p.get("skills")])
+                      p.get("tree"), p.get("gear"), p.get("skills"), dps.stamp(dps.signature(p, path))])
     if key in _impact_cache:
         return _impact_cache[key]
     out = {"all": {}, "ele": {}}
@@ -446,7 +464,7 @@ def enemy_res_impact(pid: str, deltas_all: list[int], deltas_ele: list[int]) -> 
     return out
 
 
-_TREE_DIR = Path(__file__).parent / "data" / "cache"
+_TREE_DIR = settings.DATA / "cache"
 
 
 def tree_graph(pid: str) -> dict:

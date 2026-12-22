@@ -17,7 +17,7 @@ from pathlib import Path
 import settings
 
 ROOT = Path(__file__).parent
-RUNTIME = ROOT / "runtime"
+RUNTIME = settings.RUNTIME
 
 INJECT = r'''
 -- ---- poe2-dashboard helpers (injected copy; read-only) ----
@@ -96,13 +96,17 @@ methods.dash_set_configs = function(params)
 	ensureBuildLoaded()
 	local ct = build.configTab
 	local input = ct.configSets[ct.activeConfigSetId].input
+	local old = { }
+	for var in pairs(params.values or { }) do
+		if input[var] == nil then old[var] = json.null else old[var] = input[var] end
+	end
 	for var, value in pairs(params.values or { }) do
 		if value == json.null then input[var] = nil else input[var] = value end
 	end
 	for _, var in ipairs(params.clear or { }) do input[var] = nil end
 	ct:BuildModList()
 	refreshBuild()
-	return { ok = true }
+	return { ok = true, old = old }
 end
 methods.dash_buildtext = function()
 	ensureBuildLoaded()
@@ -455,7 +459,7 @@ def _prepare_runtime() -> tuple[Path, Path]:
     bridge_src = src / "pob_bridge.lua"
     if not bridge_src.is_file():
         raise PobError(f"pob-mcp bridge not found at {bridge_src}")
-    RUNTIME.mkdir(exist_ok=True)
+    RUNTIME.mkdir(parents=True, exist_ok=True)
     for name in ("json.lua", "pob_lua_host.py", "pob_extensions.lua"):
         shutil.copyfile(src / name, RUNTIME / name)
     text = bridge_src.read_text(encoding="utf-8")

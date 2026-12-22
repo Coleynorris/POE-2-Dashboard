@@ -9,8 +9,10 @@ import time
 import urllib.request
 from pathlib import Path
 
+import settings
+
 UA = "Mozilla/5.0 (compatible; poe2-dashboard)"
-CACHE = Path(__file__).parent / "data" / "cache"
+CACHE = settings.DATA / "cache"
 TRIAL_URL = "https://poe2db.tw/us/The_Trial_of_Chaos"
 WAYSTONE_URL = "https://poe2db.tw/us/Waystones"
 MAX_AGE = 24 * 3600

@@ -17,6 +17,7 @@ import re
 import threading
 from pathlib import Path
 
+import dps
 import settings
 from pob import POB, PobError
 
@@ -96,8 +97,13 @@ def variant(p: dict, spec=None, itemset=None, skillset=None) -> list | None:
 
 
 def _key(p: dict, path: str, var: list | None = None) -> str:
-    return json.dumps([p["id"], path, Path(path).stat().st_mtime, p.get("dps_groups") or [], signature(p)]
-                      + ([var] if var else []))
+    return json.dumps([p["id"], path, Path(path).stat().st_mtime, p.get("dps_groups") or [], signature(p), var,
+                       _rotation(p, path, var)])
+
+
+def _rotation(p: dict, path: str, var: list | None) -> str:
+    """Changes when Claude's damage rotation for this view does (dps.py): the effects are measured on it."""
+    return dps.stamp(dps.signature(p, path, *(var or [None] * 3)[:3]))
 
 
 def _source(var: str, lines: list) -> tuple[str | None, str | None]:
@@ -134,7 +140,7 @@ def _build_facts(p: dict, path: str, var: list | None = None) -> dict:
     """What the build file itself says (same whatever the user ticks): damage as saved, the
     options PoB offers for the counted skills, and the build's modifier text."""
     import build
-    fkey = json.dumps([p["id"], path, Path(path).stat().st_mtime, p.get("dps_groups") or [], var])
+    fkey = json.dumps([p["id"], path, Path(path).stat().st_mtime, p.get("dps_groups") or [], var, _rotation(p, path, var)])
     with _lock:
         if fkey in _facts:
             return _facts[fkey]

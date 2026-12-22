@@ -26,6 +26,15 @@ Details behind the README, one section per feature.
 
 ## Buffs counted in the damage, and the passive tree
 
+- **DPS** (`dps.py`): the main damage figure. Claude writes a rotation (`data/dps/<signature>.json`: one cycle with its
+  steps, seconds, hit counts, sources and ranges) and never a damage number; `evaluate()` calculates each step in the
+  engine and divides by the cycle. A first burst that cannot be repeated (`opener`) is shown beside it. Only the strongest ignite, bleed and poison count at a time. Decay steps go through
+  `herald_decay`. The signature covers skills, supports, unique items, weapon types and the guide; levels, rares and
+  passives only change the numbers, so item previews use the same rotation. A character of yours takes over the rotation
+  of the guide build it is linked to or resembles. One calculation runs at a time; `/api/dps` gives its progress.
+  The rotation's `config` lowers buffs Path of Building counts at full strength all the time (for example Purple Flames);
+  it is not worked out again when only passives change. The user's own words (`dps_notes`) go into the prompt.
+  Until it is ready, or when Claude is not signed in, the Path of Building figure is shown and marked as not final.
 - **Buffs** (`buffs.py`): every damage figure (Overview, Character, Compare, item preview, Trials and Waystones
   impact) is calculated with a set of Path of Building configuration options switched on:
   1. whatever the build file already sets;

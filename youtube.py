@@ -31,8 +31,10 @@ import tempfile
 import time
 from pathlib import Path
 
+import settings
+
 HERE = Path(__file__).parent
-OUT_DIR = HERE / "chat" / "videos"
+OUT_DIR = settings.CHAT / "videos"
 MAX_AGE_DAYS = 7
 WINGET_YTDLP = Path(os.path.expandvars(
     r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\yt-dlp.yt-dlp_Microsoft.Winget.Source_8wekyb3d8bbwe\yt-dlp.exe"))

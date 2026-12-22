@@ -223,6 +223,16 @@ ul.links li { display: flex; align-items: center; justify-content: space-between
 .skill .bar { height: 3px; border-radius: 2px; background: var(--panel3); margin-top: 6px; overflow: hidden; }
 .skill .bar i { display: block; height: 100%; background: var(--accent); }
 .esttab td:last-child { text-align: right; font-weight: 600; }
+.cdSteps { display: grid; gap: var(--s3); margin: var(--s3) 0; }
+.cdStep { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--s3); align-items: baseline; }
+.cdStep .nm { font-weight: 600; }
+.cdStep .dps { text-align: right; font-weight: 650; }
+.cdStep .dps small { font-weight: 400; color: var(--faint); font-size: var(--f-xs); margin-left: 6px; }
+.cdStep .bar, .cdStep > .small { grid-column: 1 / -1; }
+.cdStep .bar { height: 3px; border-radius: 2px; background: var(--panel3); overflow: hidden; }
+.cdStep .bar i { display: block; height: 100%; background: var(--accent); }
+.cdps .tag.assumption { color: var(--warn); }
+.cdps .esttab { margin-bottom: var(--s3); }
 .esttab tr.total td { font-size: var(--f-lg); border-top: 1px solid var(--ctl); }
 .pvOut table { margin-top: var(--s1); font-size: var(--f-sm); }
 .pvOut td { padding: 6px var(--s1); }
@@ -525,9 +535,9 @@ table.cmp td.num.up, table.cmp td.num.down { font-weight: 600; }
 .setup .sName { font-weight: 600; color: var(--text); display: flex; gap: 6px; align-items: center; min-width: 0; overflow-wrap: anywhere; }
 .setup .sStep { grid-column: 1; color: var(--dim); overflow-wrap: anywhere; }
 .setup .sDel { grid-column: 2; grid-row: 1 / span 2; min-height: 26px; padding: 0 var(--s2); font-size: var(--f-xs); }
-#addDlg { width: min(640px, 94vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--shell); color: var(--text);
+#addDlg, #setupDlg { width: min(640px, 94vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--shell); color: var(--text);
   box-shadow: 0 24px 64px rgba(0, 0, 0, .6); }
-#addDlg::backdrop { background: rgba(0, 0, 0, .6); }
+#addDlg::backdrop, #setupDlg::backdrop { background: rgba(0, 0, 0, .6); }
 .abForm { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s4) var(--s5) var(--s4); }
 .dlgHead { display: flex; align-items: center; gap: var(--s2); }
 .dlgHead h2 { flex: 1; margin: 0; font-size: var(--f-xl); }
@@ -551,3 +561,10 @@ ul.health li.ok b { color: var(--good); }
 ul.health li.bad { border-color: rgba(255, 90, 90, .45); }
 ul.health li.bad b { color: var(--bad); }
 ul.health li.warn b { color: var(--accent2); }
+/* ---- setup (first run and the Setup button) ---- */
+.railFoot { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); font-size: 12px; color: var(--dim); }
+.railFoot #appUpdate:empty { display: none; }
+#setupDlg .setupList { max-height: 70vh; overflow-y: auto; }
+.setupList .row { margin-top: var(--s2); }
+.setupMore { margin: var(--s3) 0; }
+.setupMore > summary { cursor: pointer; margin-bottom: var(--s2); }

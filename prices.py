@@ -24,7 +24,7 @@ from pathlib import Path
 import settings
 
 UA = "Mozilla/5.0 (compatible; poe2-dashboard)"
-CACHE_FILE = Path(__file__).parent / "data" / "cache" / "prices.json"
+CACHE_FILE = settings.DATA / "cache" / "prices.json"
 TRADE = "https://www.pathofexile.com/api/trade2"
 
 _lock = threading.RLock()

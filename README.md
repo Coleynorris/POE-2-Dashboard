@@ -1,6 +1,6 @@
 # POE 2 - Dashboard
 
-A local web page for your Path of Exile 2 builds. It runs on your own PC (http://127.0.0.1:8642) and uses **your
+A Windows app for your Path of Exile 2 builds. It runs on your own PC and uses **your
 Path of Building** for every number, plus a **Claude Opus chat** that has a PoE 2 reference library: patch notes,
 uniques, gems, passives, mod tiers, poe.ninja prices and poe2db.
 
@@ -16,6 +16,14 @@ Damage, defences, gear, skills and the passive tree, from Path of Building's own
 gear and skill stages (leveling to endgame) and both weapon sets. **My character** shows your own character: a build
 you saved in Path of Building, or one imported from poe.ninja. **Compare** shows it against the guide in red (behind)
 and green (ahead). "Try it on mine" shows what one of the guide's items would do on your character.
+
+**The DPS is worked out by Claude.** Path of Building shows one skill at a time and leaves some mechanics out. Here
+Claude reads the build, its guide and videos and the game data, and writes down the real rotation (for example: stack
+Decay, set it off, let the ignite burn). Path of Building's engine then calculates every step. You see where the damage
+comes from, what was assumed, and a likely range. It runs once per build, takes a few minutes, and uses your Claude plan;
+it runs again when the build's skills, supports, uniques or guide change. If the assumptions do not match how you play,
+write that under **How do you really play it on a boss?** and press **Ask Claude again**; do the same after a big passive
+tree change.
 
 ![Overview: passive tree, equipment and damage of a guide build](docs/images/overview.jpg)
 
@@ -64,11 +72,36 @@ stills from the video.
 
 ![Chat answer: patch notes, both guide versions with video timestamps, and an honest "no price today"](docs/images/chat.jpg)
 
-Windows only (Path of Building and the launch scripts are Windows programs).
+Windows only (Path of Building is a Windows program).
 
 ---
 
-## 1. What you need
+## Install the app
+
+1. Install [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases)
+   if you do not have it.
+2. Download **`PoE2-Dashboard-Setup-...exe`** from this repository's [Releases](../../releases) page and run it. It installs for
+   your Windows user only and needs no administrator rights. The file is not signed, so Windows may show "Windows
+   protected your PC": check that you downloaded it from this page, then choose **More info > Run anyway**.
+3. Open **PoE2 Build Dashboard**. The first screen finds Path of Building on its own; if it cannot, press **Select folder**.
+4. Press **Connect Claude**. Claude Code's own sign-in opens in your browser (if Claude Code is missing, **Install
+   Claude Code** runs Anthropic's installer first). The chat, the DPS and the guides use your own Claude plan. The
+   dashboard never sees your login.
+5. Press **Add a build** and paste a guide link.
+
+The **Setup** button at the bottom left opens the same screen later, with optional extras (yt-dlp and ffmpeg for YouTube guides,
+Git for Claude's command tool). The knowledge base is usable after
+about 10 seconds and complete after about 6 minutes.
+
+- **Your data** (builds, notes, chats, settings) is in `%LOCALAPPDATA%\PoE2 Dashboard`. Updates and the uninstaller keep it;
+  delete the folder yourself to remove everything. To change the league or model, put a `.env` file there
+  (see [Settings](#3-settings-env)).
+- **Updates:** the app looks once a day for a newer release here and shows a link. Run the new setup file over the old one.
+- **Uninstall:** Windows Settings > Apps > PoE2 Build Dashboard.
+
+The rest of this page is for running it **from the source code** in your browser instead.
+
+## 1. What you need (from source)
 
 | | Needed for | Get it |
 |---|---|---|
@@ -203,10 +236,13 @@ through Claude Code. Trade links open in your browser.
 |---|---|
 | `server.py` | web server (Starlette + uvicorn), all `/api/...` routes |
 | `pob.py`, `build.py`, `buffs.py` | Path of Building engine, calculations, which buffs count in the damage |
+| `dps.py` | the DPS on the Overview: Claude writes the damage rotation, Path of Building's engine calculates each step |
 | `guidegen.py`, `tips.py` | Add a build (Claude builds the PoB file and guide), Trial / Waystone advice |
 | `chat.py`, `youtube.py` | the chat, YouTube transcripts and stills |
 | `prices.py`, `trade.py`, `reference.py`, `icons.py`, `library.py` | prices, trade links, modifier lists, pictures, build import |
 | `trade_mcp.py` | the chat's read-only trade search (real listings from the official trade site, no login) |
+| `app.py`, `appsetup.py` | the Windows app: its window; the setup screen, folder choice and update check |
+| `tools\` | `build_app.py` makes the app and its installer (`installer.iss`, needs Inno Setup 6) in `dist\` |
 | `settings.py` | settings (`.env`, auto-detection) and build profiles |
 | `static\` | the page (`index.html`, `app.js`, `style.css`, `tree.js`) |
 | `kb\` | knowledge base builder (`update.py`) and its MCP server (`server.py`); see `kb\README.md` |

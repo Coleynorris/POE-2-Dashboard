@@ -10,12 +10,29 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-DATA = ROOT / "data"
+ROOT = Path(__file__).resolve().parent      # the program's own files
+
+
+def _app() -> dict:
+    """app.json exists only in the installed Windows app (tools/build_app.py writes it)."""
+    try:
+        return json.loads((ROOT / "app.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+APP = _app()
+# The user's own files: beside the program in a source checkout, in %LOCALAPPDATA%\PoE2 Dashboard for the installed
+# app, so an update or an uninstall never touches them.
+HOME = Path(os.environ.get("POE2_DASH_HOME") or (os.path.expandvars(r"%LOCALAPPDATA%\PoE2 Dashboard") if APP else ROOT))
+DATA = HOME / "data"
+CHAT = HOME / "chat"
+RUNTIME = HOME / "runtime"
 VENDOR = ROOT / "vendor"
 _lock = threading.Lock()
 
@@ -26,7 +43,7 @@ ENV_FILE: dict[str, str] = {}   # everything .env sets, also the login token (wh
 def _load_env_file() -> None:
     """KEY=value lines from .env into the environment (values already set in the environment win).
     Claude / Anthropic keys stay out of os.environ: chat._env() hands them only to the `claude` it starts."""
-    f = ROOT / ".env"
+    f = HOME / ".env"
     if not f.is_file():
         return
     for line in f.read_text(encoding="utf-8").splitlines():
@@ -64,12 +81,37 @@ def _documents() -> Path:
     return Path.home() / "Documents"
 
 
+def is_pob(folder) -> bool:
+    """Is this the install folder of Path of Building for PoE 2 (not the PoE 1 one)?"""
+    return Path(folder, "lua51.dll").is_file() and Path(folder, "Path of Building-PoE2.exe").is_file()
+
+
+def _pob_from_registry() -> list[str]:
+    """Where Path of Building says it is: its uninstall entry, and the pob2:// link it registers."""
+    out = []
+    try:
+        import winreg
+        for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            for key, name in ((r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Path of Building Community (PoE2)", "InstallLocation"),
+                              (r"Software\Classes\pob2\shell\open\command", "")):
+                try:
+                    with winreg.OpenKey(root, key) as k:
+                        v = str(winreg.QueryValueEx(k, name)[0])
+                except OSError:
+                    continue
+                v = v.split('"')[1] if v.startswith('"') and v.count('"') > 1 else v
+                out.append(str(Path(v).parent) if v.lower().endswith(".exe") else v)
+    except ImportError:
+        pass
+    return out
+
+
 def _find_pob() -> str:
     """Path of Building Community (PoE2): the installer puts it in %APPDATA%; the portable zip can be anywhere."""
     for c in (os.path.expandvars(r"%APPDATA%\Path of Building Community (PoE2)"),
               os.path.expandvars(r"%LOCALAPPDATA%\Programs\Path of Building Community (PoE2)"),
-              os.path.expandvars(r"%PROGRAMFILES%\Path of Building Community (PoE2)")):
-        if Path(c, "lua51.dll").is_file():
+              os.path.expandvars(r"%PROGRAMFILES%\Path of Building Community (PoE2)"), *_pob_from_registry()):
+        if is_pob(c):
             return c
     return os.path.expandvars(r"%APPDATA%\Path of Building Community (PoE2)")
 
@@ -107,6 +149,37 @@ DEFAULTS = {
 }
 
 
+def kb_db_dir() -> Path:
+    """Where the knowledge base's database and logs are written (its scripts are in kb_dir)."""
+    return Path(get("kb_dir")) if HOME == ROOT or os.environ.get("POE2_KB_DIR") else HOME / "kb"
+
+
+def node_exe() -> str | None:
+    """Node.js: the copy that comes with the app, else the one installed on this PC."""
+    own = ROOT / "node" / "node.exe"
+    return str(own) if own.is_file() else shutil.which("node")
+
+
+def version() -> str:
+    try:
+        return (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        return "0"
+
+
+def prepare_home() -> None:
+    """Make the user's folders. Claude runs `python ../youtube.py` from the chat folder, so when the user's files are
+    not beside the program, a small youtube.py there runs the real one."""
+    for d in (DATA / "cache", CHAT, RUNTIME, kb_db_dir()):
+        d.mkdir(parents=True, exist_ok=True)
+    if HOME != ROOT:
+        text = ("import runpy, sys\n" f"sys.path.insert(0, {str(ROOT)!r})\n"
+                f"runpy.run_path({str(ROOT / 'youtube.py')!r}, run_name='__main__')\n")
+        f = HOME / "youtube.py"
+        if not f.is_file() or f.read_text(encoding="utf-8") != text:
+            f.write_text(text, encoding="utf-8")
+
+
 def python_exe(windowless: bool = False) -> str:
     """The Python running the dashboard (the project's .venv), as python.exe or pythonw.exe."""
     exe = Path(sys.executable)
@@ -125,7 +198,7 @@ def _read(name: str, default):
 
 
 def _write(name: str, value) -> None:
-    DATA.mkdir(exist_ok=True)
+    DATA.mkdir(parents=True, exist_ok=True)
     tmp = DATA / (name + ".tmp")
     tmp.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(DATA / name)
@@ -133,6 +206,12 @@ def _write(name: str, value) -> None:
 
 def get(key: str):
     return _read("settings.json", {}).get(key, DEFAULTS.get(key))
+
+
+def put(**changes) -> None:
+    """Change settings from the dashboard (data/settings.json wins over .env and the defaults)."""
+    with _lock:
+        _write("settings.json", {**_read("settings.json", {}), **changes})
 
 
 def all_settings() -> dict:
@@ -144,7 +223,7 @@ def profiles() -> list[dict]:
 
 
 IMPORTS = DATA / "imports"   # builds added from a link, a PoB code or the guide builder
-CUSTOM_KEYS = ("guides", "dps_groups", "kind", "title", "herald", "source", "buffs")
+CUSTOM_KEYS = ("guides", "dps_groups", "kind", "title", "herald", "source", "buffs", "dps_notes")
 
 
 def _safe_file(folder: Path, name: str) -> Path:
@@ -173,7 +252,7 @@ def profile(pid: str) -> dict:
         return {"id": pid, "name": extra.get("title") or path.stem, "kind": extra.get("kind") or "auto",
                 "file": str(path), "summary": "", "guides": extra.get("guides", []),
                 "dps_groups": extra.get("dps_groups", []), "herald": extra.get("herald", {}),
-                "buffs": extra.get("buffs", {}), "custom": True}
+                "buffs": extra.get("buffs", {}), "dps_notes": extra.get("dps_notes", ""), "custom": True}
     raise KeyError(f"unknown build profile: {pid}")
 
 
@@ -191,7 +270,7 @@ def save_profile(pid: str, changes: dict) -> dict:
         ps = profiles()
         for p in ps:
             if p["id"] == pid:
-                for k in ("file", "guides", "dps_groups", "notes", "buffs"):
+                for k in ("file", "guides", "dps_groups", "notes", "buffs", "dps_notes"):
                     if k in changes:
                         p[k] = changes[k]
                 _write("profiles.json", ps)

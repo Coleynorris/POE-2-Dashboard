@@ -28,16 +28,19 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DB = HERE / "kb.sqlite"
-LOCK = HERE / "update.lock"
-LOG = HERE / "update.log"
 UA = "Mozilla/5.0 (compatible; poe2-dashboard)"
 try:   # the dashboard's settings know where Path of Building is (.env POB_DIR or auto-detected)
     sys.path.insert(0, str(HERE.parent))
     import settings as _settings
     POB = Path(_settings.get("pob_dir"))
+    OUT = _settings.kb_db_dir()
+    OUT.mkdir(parents=True, exist_ok=True)
 except Exception:
+    OUT = HERE
     POB = Path(os.environ.get("POB_DIR") or os.path.expandvars(r"%APPDATA%\Path of Building Community (PoE2)"))
+DB = OUT / "kb.sqlite"
+LOCK = OUT / "update.lock"
+LOG = OUT / "update.log"
 SKILL = Path(os.environ.get("POE2_SKILL_DIR") or HERE.parent / "skills" / "poe2-crafting") / "references"
 if not SKILL.is_dir():   # fall back to a copy installed as a Claude Code skill
     SKILL = Path.home() / ".claude" / "skills" / "poe2-crafting" / "references"
@@ -260,7 +263,7 @@ def src_uniques() -> list[dict]:
     return docs
 
 
-EXTRA = HERE / "poe2db_uniques.json"   # cache of uniques read from poe2db (those Path of Building does not have)
+EXTRA = OUT / "poe2db_uniques.json"   # cache of uniques read from poe2db (those Path of Building does not have)
 
 
 def _poe2db_unique(name: str) -> dict | None:
@@ -287,21 +290,21 @@ def _poe2db_unique(name: str) -> dict | None:
             "url": url, "fetched": time.time()}
 
 
-def src_extra_uniques(have: set[str]) -> list[dict]:
+def src_extra_uniques(have: set[str], quick: bool = False) -> list[dict]:
     """Uniques the game has (RePoE's list) that Path of Building's data lacks, read from poe2db.tw.
-    Cached; each one is fetched again after a week. At most 15 pages a minute."""
+    Cached; each one is fetched again after a week. At most 15 pages a minute; `quick` uses only what is cached."""
     u = json.loads(fetch(REPOE + "uniques.min.json"))
     wanted = sorted({v["name"] for v in u.values() if not v.get("is_alternate_art")} - have)
     cache = json.loads(EXTRA.read_text(encoding="utf-8")) if EXTRA.exists() else {}
     stale = [n for n in wanted if time.time() - (cache.get(n) or {}).get("fetched", 0) > 7 * 86400]
-    for n in stale[:100]:
+    for n in [] if quick else stale[:100]:
         try:
             got = _poe2db_unique(n)
             cache[n] = got or {"missing": True, "fetched": time.time() - 6 * 86400}   # retry tomorrow
         except Exception as e:
             log(f"poe2db {n}: {e}")
+        EXTRA.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")   # kept when stopped halfway
         time.sleep(4)
-    EXTRA.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
     docs = []
     for n in wanted:
         d = cache.get(n)
@@ -450,7 +453,9 @@ CREATE TABLE IF NOT EXISTS changes (at TEXT, kind TEXT, change TEXT, id TEXT, ti
 """
 
 
-def build() -> None:
+def build(quick: bool = False, fill: bool = False) -> None:
+    """`quick`: without the slow poe2db pages, so a first run is usable in seconds. `fill`: the full build right after
+    it; what it adds is not listed as a change of the game."""
     started = time.time()
     results, meta, failed = {}, {}, []
     steps = [("patch notes", src_patch_notes), ("uniques", src_uniques), ("gems", src_gems),
@@ -465,7 +470,7 @@ def build() -> None:
             log(f"{label}: {len(out)} documents")
             if label == "uniques":
                 try:
-                    extra = src_extra_uniques({d["id"].split(":", 1)[1] for d in out})
+                    extra = src_extra_uniques({d["id"].split(":", 1)[1] for d in out}, quick)
                     out.extend(extra)
                     log(f"uniques from poe2db: {len(extra)} documents")
                 except Exception as e:
@@ -479,7 +484,7 @@ def build() -> None:
     old_titles = dict(con.execute("SELECT id, title FROM docs"))
     kinds_done = set()
     now = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    first = not old
+    first = fill or not old
     with con:
         for label, docs in results.items():
             kinds = {d["kind"] for d in docs}
@@ -513,7 +518,7 @@ def build() -> None:
             pass
         info = {"built": now, "latest_patch_note": meta.get("patch notes", ""), "passive_tree": meta.get("passive tree", ""),
                 "repoe_data_date": meta.get("RePoE game data", ""), "pob_version": pob_ver,
-                "failed_sources": ", ".join(failed), "seconds": f"{time.time() - started:.0f}"}
+                "failed_sources": ", ".join(failed), "seconds": f"{time.time() - started:.0f}", "partial": "1" if quick else ""}
         for k, v in info.items():
             con.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (k, v))
     total = con.execute("SELECT COUNT(*) FROM docs").fetchone()[0]
@@ -527,11 +532,32 @@ def age_hours() -> float:
         return 1e9
     try:
         con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)   # read-only: never creates an empty file
-        built = con.execute("SELECT value FROM meta WHERE key='built'").fetchone()[0]
+        meta = dict(con.execute("SELECT key, value FROM meta"))
+        built = meta["built"]
         con.close()
+        if meta.get("partial"):      # the app was closed before the full first build was done
+            return 1e8
         return (dt.datetime.now() - dt.datetime.strptime(built, "%Y-%m-%d %H:%M")).total_seconds() / 3600
     except Exception:
         return 1e9
+
+
+def _running(pid: str) -> bool:
+    """Is that process still there? Unknown counts as yes."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.windll.kernel32
+        k.OpenProcess.restype = wintypes.HANDLE
+        h = k.OpenProcess(0x1000, False, int(pid))      # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = wintypes.DWORD()
+        k.GetExitCodeProcess(wintypes.HANDLE(h), ctypes.byref(code))
+        k.CloseHandle(wintypes.HANDLE(h))
+        return code.value == 259                         # STILL_ACTIVE
+    except Exception:
+        return True
 
 
 def main() -> None:
@@ -539,13 +565,16 @@ def main() -> None:
         hours = float(sys.argv[sys.argv.index("--if-older") + 1])
         if age_hours() < hours:
             return
-    # one build at a time; a lock older than 30 minutes is from a run that died
-    if LOCK.exists() and time.time() - LOCK.stat().st_mtime < 1800:
+    # one build at a time; a lock older than 30 minutes, or of a process that is gone, is from a run that was stopped
+    if LOCK.exists() and time.time() - LOCK.stat().st_mtime < 1800 and _running(LOCK.read_text().strip()):
         print("An update is already running.")
         return
     LOCK.write_text(str(os.getpid()))
     try:
-        build()
+        age = age_hours()
+        if age > 1e8:        # nothing yet
+            build(quick=True)
+        build(fill=age >= 1e8)
     finally:
         LOCK.unlink(missing_ok=True)
 

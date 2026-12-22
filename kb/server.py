@@ -15,7 +15,10 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 
 HERE = Path(__file__).resolve().parent
-DB = HERE / "kb.sqlite"
+sys.path.append(str(HERE.parent))
+import settings  # noqa: E402  (the dashboard's settings know where the database is)
+
+DB = settings.kb_db_dir() / "kb.sqlite"
 KINDS = ("patch", "unique", "gem", "passive", "mod", "rune", "glossary", "crafting")
 
 mcp = MCPServer(

@@ -140,7 +140,7 @@ const SCALE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 16 3
 function slotTile(g, label, area) {
   const st = area ? ` style="grid-area:${area}"` : "";
   if (!g) return `<div class="slot empty"${st}><span class="lbl">${esc(label)}</span></div>`;
-  const icon = g.rarity === "UNIQUE" ? g.title : (g.baseName || g.title || g.name);
+  const icon = g.rarity === "UNIQUE" && g.title !== "Planner Item" ? g.title : (g.baseName || g.title || g.name);
   const k = "i" + (++tradeN); TRADE_ITEMS.set(k, g);
   const nm = g.rarity === "UNIQUE" || g.rarity === "RARE" ? `${g.title}, ${g.baseName}` : (g.baseName || g.title || g.slot);
   return `<div class="slot has ${rcls(g.rarity)}"${st} ${tip(itemCard(g))}><span class="lbl" data-icon="${esc(icon)}">${esc(label)}</span>
@@ -177,20 +177,26 @@ async function renderBuild(el, pid, refresh) {
     const c = o.character, h = o.herald, s = o.stats;
     const sel = (cls, list, cur, key, label) => list.length > 1 ? `<label class="pick">${label}<select class="${cls}">${list.map(x =>
       `<option value="${x[key]}" ${x[key] == cur ? "selected" : ""}>${esc(x.title || "Default")}</option>`).join("")}</select></label>` : "";
-    const head = h
+    const cl = o.claude, job = o.dpsJob || {};
+    const head = cl
+      ? `<div class="big">${fmt(cl.dps)}</div><div class="sub">damage per second, worked out by Claude <span class="badge b-est">${esc(cl.confidence)} confidence</span>
+         ${cl.low < cl.dps || cl.high > cl.dps ? `<br>likely between <b>${fmt(cl.low)}</b> and <b>${fmt(cl.high)}</b>` : ""}
+         ${cl.opener ? `<br>opening burst: <b>${fmt(cl.opener.perCycle)}</b> damage in ${cl.opener.cycle.toFixed(1)} s` : ""}</div>`
+      : h
       ? `<div class="big">${fmt(h.explosionPerHit)}</div><div class="sub">explosion damage added per hit <span class="badge b-est">estimate</span>
          ${h.estDps ? `<br>about <b>${fmt(h.estDps)}</b> per second at ${h.attacksPerSecond} ${esc(h.hitSkill)} hits per second` : ""}</div>`
       : `<div class="big">${fmt(o.totalDps)}</div><div class="sub">damage per second from Path of Building, ${o.included.length} skill${o.included.length === 1 ? "" : "s"} counted</div>`;
     const bf = o.buffs || {}, added = bf.fileHeadline && o.headline && Math.abs(o.headline - bf.fileHeadline) / bf.fileHeadline > 0.0005;
     // the "as the file was saved" figure is for the file's own weapon set, so it only shows next to that one
     const wsCur = (o.weaponSet || {}).active || 1; if (!v.ws) v.wsDefault = wsCur;
+    const headJob = cl ? "" : `<div class="sub dpsNote">Not the final number: it leaves out how your skills work together.</div>`;
     const headBuff = added && wsCur === (v.wsDefault || wsCur) ? `<div class="sub bsub">with the buffs listed below &middot; <b>${fmt(bf.fileHeadline)}</b> as the file was saved (${pct(o.headline, bf.fileHeadline)})</div>` : "";
 
     const guides = (state.profiles.find(p => p.id === pid) || {}).guides || [];
     const html = `<header class="card bsum"><div class="bsId"><h1>${esc(o.name)}</h1>
         <div class="sub"><b>${esc(c.ascendClassName || c.className)}</b> ${esc(c.className)} &middot; level <b>${c.level}</b> &middot; ${esc(o.file.split(/[\\/]/).pop())} &middot; saved ${ago(o.fileModified)}</div>
         ${guides.length ? `<div class="sub">Guide followed: ${guides.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join(" &middot; ")}</div>` : ""}</div>
-      <div class="bsDmg">${head}${headBuff}</div>
+      <div class="bsDmg">${head}${headJob}<div class="sub dpsJob" aria-live="polite"></div>${headBuff}</div>
       <div class="bsCtl row">${sel("specSel", o.specs.specs, o.specs.activeSpec, "index", "Tree")}
         ${sel("isetSel", o.itemSets.itemSets, o.itemSets.activeItemSet, "id", "Gear set")}
         ${sel("sksetSel", (o.skillSets || {}).skillSets || [], (o.skillSets || {}).activeSkillSet, "id", "Skill set")}<button class="ovRefresh">Recalculate</button>
@@ -207,9 +213,9 @@ async function renderBuild(el, pid, refresh) {
     // main column, under the tree: skills, then the herald estimate, buffs and damage types
     const maxDps = Math.max(1, ...o.skills.map(r => r.dps || 0));
     const skillRow = r => {
-      const on = h ? true : o.included.includes(r.skill), isH = r.skill === "Herald of Chayula";
+      const on = h || cl ? true : o.included.includes(r.skill), isH = r.skill === "Herald of Chayula";
       return `<div class="skill ${on || isH ? "" : "off"}">
-        ${h ? "<span></span>" : `<input type="checkbox" class="grp" value="${esc(r.skill)}" ${on ? "checked" : ""} ${textTip("Count this skill in the total")}>`}
+        ${h || cl ? "<span></span>" : `<input type="checkbox" class="grp" value="${esc(r.skill)}" ${on ? "checked" : ""} ${textTip("Count this skill in the total")}>`}
         ${ico(r.skill, "gem")}
         <div><div class="nm"><span class="nmt">${esc(r.skill)}</span>${r.isMinion ? '<span class="tag">minion</span>' : ""}</div>
           <div class="sups">${r.supports.map(x => `<span class="ico sup" data-icon="${esc(x)}" ${textTip(x)}>${esc(x[0])}</span>`).join("")}</div>
@@ -221,6 +227,7 @@ async function renderBuild(el, pid, refresh) {
     const quietSkills = o.skills.filter(r => !shown.includes(r));
     const skills = shown.map(skillRow).join("") + (quietSkills.length
       ? `<details class="skq"><summary>${quietSkills.length} other skill${quietSkills.length === 1 ? "" : "s"} with no damage number (auras, buffs, utility)</summary>${quietSkills.map(skillRow).join("")}</details>` : "");
+    const claudeCard = cl ? claudeDps(cl, o.dpsNotes) : "";
     let heraldCard = "";
     if (h) heraldCard = `<section class="card"><h2>Herald of Chayula <span class="badge b-est">estimate</span></h2>
       <table class="esttab"><tr><td>Herald level (with bonuses)</td><td>${h.heraldLevel}</td></tr>
@@ -234,7 +241,7 @@ async function renderBuild(el, pid, refresh) {
       <tr class="total"><td>Explosion damage added per hit</td><td>${fmt(h.explosionPerHit)}</td></tr></table>
       <ul class="plain small dim">${h.caveats.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>`;
     else if (o.kind === "herald") heraldCard = `<div class="card note">Herald of Chayula is not active in this tree and gear set, so there is no Decay estimate.</div>`;
-    const skillsCard = `<section class="card"><h2>Skills <span class="side">${h ? "Path of Building numbers per skill" : "tick the skills that count toward the total"}</span></h2>${skills || '<div class="note">No skills in this build file.</div>'}</section>`;
+    const skillsCard = `<section class="card"><h2>Skills <span class="side">${h || cl ? "Path of Building's number for each skill on its own" : "tick the skills that count toward the total"}</span></h2>${skills || '<div class="note">No skills in this build file.</div>'}</section>`;
     const previewCard = `<section class="card"><h2>Item preview</h2>
       <p class="note">Copy an item in game (Ctrl+C) or from the trade site, paste it here, and see what it changes. Your build file is not modified.</p>
       <label class="fl">Item text<textarea class="pvText" rows="5" placeholder="Paste item text here"></textarea></label>
@@ -261,10 +268,12 @@ async function renderBuild(el, pid, refresh) {
     const treeCard = tr.state ? `<section class="card treecard"><h2>Passive tree <span class="side">${tr.points} points${tr.ascPoints ? ` (+${tr.ascPoints} ascendancy)` : ""}${
       arr(tr.keystones).length ? " &middot; keystones: " + esc(arr(tr.keystones).join(", ")) : ""}</span></h2><div class="treeHost"></div></section>` : "";
     // wide screens: tree and skills on the left, gear / item preview / defences in a rail on the right
-    el.innerHTML = html + `<div class="bgrid"><div class="bmain">${treeCard}<div class="bcols">${skillsCard}<div class="bstack">${heraldCard}<section class="card buffs"></section>${typesCard}</div></div></div>
+    el.innerHTML = html + `<div class="bgrid"><div class="bmain">${treeCard}${claudeCard}<div class="bcols">${skillsCard}<div class="bstack">${heraldCard}<section class="card buffs"></section>${typesCard}</div></div></div>
       <aside class="bside" aria-label="Equipment, item preview and defences">${eqCard}${previewCard}${defCard}</aside></div>`;
     if (tr.state) mountTree($(".treeHost", el), pid, tr.state);
     drawBuffs(el, pid, o.buffs, v);
+    drawDpsJob(el, pid, job, v, !!cl);
+    if ($(".dpsAgain", el)) $(".dpsAgain", el).onclick = () => askDps(el, pid, v);
     $(".ovRefresh", el).onclick = () => renderBuild(el, pid, true);
     if ($(".specSel", el)) $(".specSel", el).onchange = e => { v.spec = e.target.value; renderBuild(el, pid); };
     if ($(".isetSel", el)) $(".isetSel", el).onchange = e => { v.itemset = e.target.value; renderBuild(el, pid); };
@@ -281,6 +290,62 @@ async function renderBuild(el, pid, refresh) {
     $(".pvGo", el).onclick = () => preview(el, pid);
     hydrateIcons();
   } catch (e) { failed(el, e); }
+}
+// Claude's damage calculation (dps.py): the rotation it found, step by step
+const SRC = { engine: "from Path of Building", guide: "from the guide", data: "from the game data", assumption: "Claude's estimate" };
+function dpsSteps(c) {
+  const h = c.herald, max = Math.max(1, ...c.steps.map(s => s.damage));
+  return `<div class="cdSteps">${c.steps.map(s => `<div class="cdStep"><div class="nm">${esc(s.label)} <span class="tag ${s.source}">${SRC[s.source] || ""}</span></div>
+      <div class="dps">${fmt(s.dps)}<small>${s.share < 0.1 ? "under 0.1" : s.share}%</small></div>
+      <div class="bar"><i style="width:${Math.max(1, 100 * s.damage / max)}%"></i></div>
+      <div class="small dim">${esc(s.detail)}${s.why ? `. ${esc(s.why)}` : ""}</div></div>`).join("")}</div>
+    ${h ? `<h3>Decay stacked and set off</h3><table class="esttab"><tr><td>Hits stacked</td><td>${fmt(h.hits)}</td></tr>
+      ${h.from.map(x => `<tr><td class="dim">${esc(x.label)}: ${+x.rate.toFixed(1)} per second for ${x.seconds} s, ${+x.hitsPerUse.toFixed(1)} hit${x.hitsPerUse === 1 ? "" : "s"} each
+        <span class="tag ${x.source}">${SRC[x.source] || ""}</span>${x.why ? `<br><span class="small">${esc(x.why)}</span>` : ""}</td><td>${fmt(x.hits)}</td></tr>`).join("")}
+      <tr><td>Decay per hit</td><td>${fmt(h.decayPerHit)}</td></tr><tr><td>Decay when it is set off</td><td>${fmt(h.decay)}</td></tr>
+      <tr><td>Explosion</td><td>${fmt(h.explosion)}</td></tr>
+      <tr><td>Ignite from the explosion</td><td>${fmt(h.igniteDps)} per second for ${h.igniteSeconds} s</td></tr></table>` : ""}`;
+}
+function claudeDps(c, notes) {
+  const b = c.opener;
+  const list = (t, a) => a && a.length ? `<h3>${t}</h3><ul class="plain small dim">${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  return `<section class="card cdps"><h2>Where the damage comes from <span class="side">${fmt(c.perCycle)} damage every ${c.cycle.toFixed(1)} s</span></h2>
+    <p class="note">${esc(c.summary)}</p>
+    ${c.config_why ? `<p class="note"><b>Buffs:</b> ${esc(c.config_why)}</p>` : ""}
+    ${dpsSteps(c)}
+    ${b ? `<details class="skq cdOpen"><summary>Opening burst: ${fmt(b.perCycle)} damage in ${b.cycle.toFixed(1)} s (${esc(b.label)})</summary>
+      <p class="note">${esc(b.why)} Likely between ${fmt(b.low * b.cycle)} and ${fmt(b.high * b.cycle)} damage.</p>${dpsSteps(b)}</details>` : ""}
+    <details class="skq"><summary>What Claude assumed and left out</summary>${list("Assumed", c.assumptions)}${list("Not counted", c.not_counted)}</details>
+    <label class="fl">How do you really play it on a boss?<textarea class="dpsNotes" rows="2" maxlength="1500" placeholder="For example: I keep about 6 purple flames, I stack for 8 seconds, the boss stays frozen">${esc(notes || "")}</textarea></label>
+    <div class="row gap"><button class="small dpsAgain">Ask Claude again</button><span class="small dim">Claude chose the rotation${c.made ? ` on ${esc(c.made)}` : ""}${c.basis ? `, playing it like ${esc(c.basis)}` : ""}; Path of Building's engine calculated every step.</span></div></section>`;
+}
+const dpsQuery = (pid, v) => { const q = { profile: pid }; ["spec", "itemset", "skillset"].forEach(k => { if (v[k]) q[k] = v[k]; }); return q; };
+async function askDps(el, pid, v) {
+  const n = $(".dpsNotes", el);
+  try { drawDpsJob(el, pid, await post("/api/dps", { ...dpsQuery(pid, v), ...(n ? { notes: n.value } : {}) }), v, !!$(".cdps", el)); }
+  catch (e) { const box = $(".dpsJob", el); if (box) box.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+function drawDpsJob(el, pid, job, v, have) {
+  const box = $(".dpsJob", el), again = $(".dpsAgain", el);
+  if (!box) return;
+  const going = job.state === "waiting" || job.state === "running";
+  if (again) again.disabled = going;
+  if (going) {
+    const min = Math.floor((job.seconds || 0) / 60);
+    box.innerHTML = `<span class="spin">Claude is working out ${have ? "the damage again" : "the real damage"}: ${esc(job.state === "waiting" ? "waiting for another build" : job.step || "starting")}${min ? ` (${min} min)` : ""}</span>`;
+  } else if (job.state === "failed") {
+    box.innerHTML = `<span class="err">Claude could not work out the damage: ${esc(job.error || "unknown error")}</span> <button class="small dpsRetry">Try again</button>`;
+    $(".dpsRetry", box).onclick = () => askDps(el, pid, v);
+  } else box.innerHTML = have ? "" : `<button class="small dpsRetry">Let Claude work out the real damage</button>`;
+  if (!going && !have && $(".dpsRetry", box)) $(".dpsRetry", box).onclick = () => askDps(el, pid, v);
+  clearTimeout(box._t);
+  if (going) box._t = setTimeout(async () => {
+    if (!document.body.contains(box) || VIEW[el.id] !== v) return;
+    let next = job;
+    try { next = await api("/api/dps?" + new URLSearchParams(dpsQuery(pid, v))); } catch (e) { /* ask again shortly */ }
+    if (!document.body.contains(box) || VIEW[el.id] !== v) return;
+    if (next.state === "ready") renderBuild(el, pid); else drawDpsJob(el, pid, next, v, have);
+  }, 4000);
 }
 const loadOverview = refresh => renderBuild($("#overview"), state.profile, refresh);
 
@@ -344,7 +409,7 @@ function drawBuffs(el, pid, b, v) {
 const delta = (a, b, pct) => { const x = b - a; if (Math.abs(x) < 1e-9) return '<span class="dim">no change</span>';
   return `<span class="${x > 0 ? "up" : "down"}">${x > 0 ? "+" : ""}${fmt(x)}${pct && a ? ` (${x > 0 ? "+" : ""}${(100 * x / a).toFixed(1)}%)` : ""}</span>`; };
 function previewTable(r) {
-  const est = r.heraldAfter ? " (estimated explosion damage per hit)" : " (PoB damage per second)";
+  const est = r.claudeAfter ? " (damage per second with Claude's rotation)" : r.heraldAfter ? " (estimated explosion damage per hit)" : " (PoB damage per second)";
   return `<table><tr><td><b>Damage</b>${est}</td><td class="num">${fmt(r.headlineBefore)} &rarr; ${fmt(r.headlineAfter)}</td><td class="num">${delta(r.headlineBefore, r.headlineAfter, true)}</td></tr>
     ${r.statDiffs.map(s => `<tr><td>${esc(s.stat.replace(/([a-z])([A-Z])/g, "$1 $2"))}</td><td class="num">${fmt(s.before)} &rarr; ${fmt(s.after)}</td><td class="num">${delta(s.before, s.after)}</td></tr>`).join("")}
     ${r.skillDiffs.map(s => `<tr><td class="dim">${esc(s.skill)}</td><td class="num">${fmt(s.before)} &rarr; ${fmt(s.after)}</td><td class="num">${delta(s.before, s.after, true)}</td></tr>`).join("")}</table>`;
@@ -629,7 +694,9 @@ const CMP_STATS = [["Life", "Life"], ["EnergyShield", "Energy shield"], ["Mana",
 const CMP_SLOTS = ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt", "Weapon 1 Swap", "Weapon 2 Swap"];
 const arr = x => Array.isArray(x) ? x : [];
 const normMod = t => String(t).toLowerCase().replace(/\d+(\.\d+)?/g, "#").replace(/\s+/g, " ").trim();
-const headline = o => o.herald ? { v: o.herald.explosionPerHit, label: "explosion damage per hit", est: true }
+const headline = o => o.claude ? { v: o.claude.dps, label: "damage per second, worked out by Claude", est: false }
+  : o.dpsJob && ["waiting", "running"].includes(o.dpsJob.state) ? { v: o.herald ? o.herald.explosionPerHit : o.totalDps, label: "Path of Building only; Claude is still working out the real damage", est: true }
+  : o.herald ? { v: o.herald.explosionPerHit, label: "explosion damage per hit", est: true }
   : { v: o.totalDps, label: "damage per second" + (o.included.length ? ` (${o.included.length} skill${o.included.length === 1 ? "" : "s"})` : ""), est: false };
 const pct = (a, b) => b ? `${a >= b ? "+" : ""}${(100 * (a - b) / Math.abs(b)).toFixed(Math.abs(a - b) / Math.abs(b) < 0.1 ? 1 : 0)}%` : "";
 
@@ -820,9 +887,9 @@ async function chatStatus() {
   try {
     const s = await api("/api/chat/status");
     el.innerHTML = s.ready ? `<span class="pill state">Signed in &middot; Claude ${esc(s.model)}</span> <span>Build context: <b>${esc(prof().name)}</b> &middot; Path of Building and the crafting skill connected</span>`
-      : `<span class="pill state bad">Not ready</span> <span class="err">${esc(s.reason)}</span> <button id="chatCheck" class="small">Check again</button>`;
+      : `<span class="pill state bad">Not ready</span> <span class="err">${esc(s.reason)}</span> <button id="chatSetup" class="small">Connect Claude</button> <button id="chatCheck" class="small">Check again</button>`;
     $("#chatSend").disabled = !s.ready;
-    if ($("#chatCheck")) $("#chatCheck").onclick = chatStatus;
+    if ($("#chatCheck")) { $("#chatCheck").onclick = chatStatus; $("#chatSetup").onclick = () => $("#openSetup").click(); }
   } catch (e) { el.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
 const chatFiles = [];   // files waiting to go out with the next message
@@ -1136,25 +1203,77 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#tradePanel").hidden) closeTrade(); });
 
-/** First run (no build yet): what to do, and whether every piece of the setup was found. */
-async function welcome(el) {
-  el.innerHTML = pageHead("Welcome", "Add a build to start: a guide link or a Path of Building code.")
-    + `<section class="card"><h2>Add your first build</h2><p>Use <b>Add a build</b> in the left column. Paste a guide link (Maxroll, Mobalytics, poe.ninja, pobb.in, a YouTube video ...) or a Path of Building export code, and optionally notes for the chat. The dashboard sets it up once (a few minutes): Path of Building's numbers, a written guide, and Trial and Waystone advice for that build.</p>
-      <p><button class="primary" id="welcomeAdd">Add a build</button></p>
-      <p class="small dim">Your own characters: <b>My character</b> lists the builds saved in Path of Building on this PC and can import a character from poe.ninja.</p></section>
-      <section class="card"><h2>Setup check</h2><div id="healthList"><span class="spin">Checking</span></div></section>`;
-  $("#welcomeAdd", el).onclick = () => $("#addBuild").click();
+/* ---------- setup ----------
+   What the dashboard needs on this PC, with a button for each thing the user has to do. */
+const setupRow = (ok, need, name, where, fix, acts) => `<li class="hc ${ok ? "ok" : need ? "bad" : "warn"}"><b>${ok ? "OK" : need ? "Missing" : "Optional"}</b> ${esc(name)}${where ? ` <span class="small dim">${esc(where)}</span>` : ""}
+  ${ok ? "" : `<div class="small">${esc(fix)}</div>`}${acts ? `<div class="row gap">${acts}</div>` : ""}</li>`;
+const setupBtn = (what, label, primary) => `<button type="button" class="${primary ? "primary" : "small"}" data-setup="${what}">${label}</button>`;
+const SETUP_LABEL = { ytdlp: "Install yt-dlp", ffmpeg: "Install ffmpeg", git: "Install Git" };
+async function drawSetup(el) {
+  const list = $(".setupList", el);
   try {
-    const h = await api("/api/health");
-    const row = (ok, need, name, where, fix) => `<li class="hc ${ok ? "ok" : need ? "bad" : "warn"}"><b>${ok ? "OK" : need ? "Missing" : "Optional"}</b> ${esc(name)}${where ? ` <span class="small dim">${esc(where)}</span>` : ""}${ok ? "" : `<div class="small">${esc(fix)}</div>`}</li>`;
-    $("#healthList", el).innerHTML = `<ul class="health">${h.checks.map(c => row(c.ok, c.need, c.name, c.where, c.fix)).join("")}
-      ${row(h.chat.ready, true, "Claude Code for the chat and the build setup" + (h.chat.ready ? ` (model ${h.chat.model})` : ""), "", h.chat.reason || "")}</ul>
-      <p class="small dim">League: ${esc(h.league)} (change it with POE2_LEAGUE in .env). The README explains every setting.</p>`;
-  } catch (e) { $("#healthList", el).innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+    const h = await api("/api/health"), c = h.chat;
+    const act = x => x.act === "pob" ? setupBtn("pob", x.ok ? "Change folder" : "Select folder", !x.ok)
+      : x.act === "builds" ? setupBtn("builds", x.ok ? "Change folder" : "Select folder") : !x.ok && SETUP_LABEL[x.act] ? setupBtn(x.act, SETUP_LABEL[x.act]) : "";
+    const claude = setupRow(c.ready, true, "Claude" + (c.ready ? `: connected (model ${c.model})` : ""), "",
+      c.needsInstall ? "The chat, the DPS and the build setup use Claude Code with your own Claude plan. Install it, then sign in."
+        : c.needsLogin ? "Sign in with your Claude account. Anthropic's own page opens in your browser; the dashboard never sees your login." : c.reason || "",
+      c.ready ? "" : c.needsInstall ? setupBtn("claude", "Install Claude Code", true) : c.needsLogin ? setupBtn("login", "Connect Claude", true) : "");
+    const need = h.checks.filter(x => x.need || x.act === "builds"), extra = h.checks.filter(x => !need.includes(x));
+    list.innerHTML = `<ul class="health">${need.slice(0, 1).map(x => setupRow(x.ok, x.need, x.name, x.where, x.fix, act(x))).join("")}${claude}
+      ${need.slice(1).map(x => setupRow(x.ok, x.need, x.name, x.where, x.fix, act(x))).join("")}</ul>
+      <details class="setupMore"><summary>Extra tools (${extra.filter(x => x.ok).length} of ${extra.length} ready)</summary><ul class="health">${extra.map(x => setupRow(x.ok, x.need, x.name, x.where, x.fix, act(x))).join("")}</ul></details>
+      <p class="small dim">League: ${esc(h.league)}</p><p class="setupMsg small" role="status"></p><button type="button" class="small setupCheck">Check again</button>`;
+    $(".setupCheck", list).onclick = () => { list.innerHTML = '<span class="spin">Checking</span>'; drawSetup(el); };
+    $$("[data-setup]", list).forEach(b => b.onclick = () => runSetup(el, b, h));
+    return h;
+  } catch (e) { list.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+async function runSetup(el, b, h) {
+  const what = b.dataset.setup, msg = $(".setupMsg", el);
+  try {
+    if (what === "pob" || what === "builds") {
+      const now = h.checks.find(x => x.act === what).where, win = window.pywebview && window.pywebview.api;
+      const path = win ? await win.pick_folder(now) : prompt(what === "pob" ? "Path of Building (PoE2) folder" : "Folder with your builds", now);
+      if (!path) return;
+      await post("/api/setup", { folder: what, path });
+      await loadProfiles(); await drawSetup(el);
+      return;
+    }
+    await post("/api/setup", { run: what });
+    msg.innerHTML = `<span class="spin">${what === "login" ? "Sign in on the page that opened, then come back here" : "Follow the window that opened"}</span>`;
+    // look again every few seconds until it is done (10 minutes at most)
+    const key = what === "login" || what === "claude" ? null : what;
+    for (let i = 0; i < 150 && el.isConnected && msg.isConnected; i++) {
+      await new Promise(r => setTimeout(r, 4000));
+      const n = await api("/api/health").catch(() => null); if (!n) continue;
+      const done = key ? n.checks.find(x => x.act === key).ok : what === "login" ? n.chat.ready : !n.chat.needsInstall;
+      if (done) { if (msg.isConnected) await drawSetup(el); return; }
+    }
+  } catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+/** First run (no build yet): connect everything, then add a build. */
+async function welcome(el) {
+  el.innerHTML = pageHead("Welcome", "Connect Path of Building and Claude, then add a build.")
+    + `<section class="card"><h2>1. Set up</h2><div class="setupList"><span class="spin">Checking</span></div></section>
+      <section class="card"><h2>2. Add your first build</h2><p>Paste a guide link (Maxroll, Mobalytics, poe.ninja, pobb.in, a YouTube video ...) or a Path of Building export code, and optionally notes for the chat. The dashboard sets it up once (a few minutes): Path of Building's numbers, a written guide, and Trial and Waystone advice for that build.</p>
+      <p><button class="primary" id="welcomeAdd">Add a build</button></p>
+      <p class="small dim">Your own characters: <b>My character</b> lists the builds saved in Path of Building on this PC and can import a character from poe.ninja.</p></section>`;
+  $("#welcomeAdd", el).onclick = () => $("#addBuild").click();
+  drawSetup(el);
+}
+function wireSetup() {
+  const d = $("#setupDlg");
+  $("#openSetup").onclick = () => { $(".setupList", d).innerHTML = '<span class="spin">Checking</span>'; d.showModal(); drawSetup(d); };
+  $(".dlgX", d).onclick = () => d.close();
+  api("/api/app").then(a => {
+    $("#appVer").textContent = "Version " + a.version;
+    if (a.update) $("#appUpdate").innerHTML = `<a href="${esc(a.update.url)}" target="_blank" rel="noopener">Version ${esc(a.update.version)} is available</a>`;
+  }).catch(() => {});
 }
 async function init() {
   keepAlive();
-  wireAddBuild();
+  wireAddBuild(); wireSetup();
   try { await loadProfiles(); } catch (e) { return failed($("#overview"), e); }
   $("#chatForm").onsubmit = sendChat;
   $("#chatInput").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#chatForm").requestSubmit(); } };
