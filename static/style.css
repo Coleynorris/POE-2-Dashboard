@@ -548,6 +548,20 @@ table.cmp td.num.up, table.cmp td.num.down { font-weight: 600; }
 .pgSteps { margin: 0; padding-left: 1.4em; display: grid; gap: var(--s2); }
 .pgPath { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s1); }
 .pgPath code { flex: 1 1 260px; overflow-wrap: anywhere; user-select: all; padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--r2); }
+.pgLook { margin: 0; color: var(--dim); }
+#pgAsk[hidden], #pgRun[hidden] { display: none; }
+#pgProg { display: grid; gap: var(--s1); }
+.pBar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; margin: var(--s1) 0; }
+.pBar i { height: 5px; border-radius: 3px; background: var(--line); }
+.pBar i.on { background: var(--accent); }
+.pBar i.now { background: var(--accent); animation: pNow 1.4s ease-in-out infinite; }
+@keyframes pNow { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .pBar i.now { animation: none; opacity: .6; } }
+.pStage { color: var(--text); }
+.pLast { color: var(--dim); overflow-wrap: anywhere; }
+.setup.run { border-color: var(--accent-deep); }
+.setup.run .sStep { grid-column: 1 / -1; }
+.setup.run .sDel { grid-row: 1; }
 .setup.wait { border-color: var(--accent-deep); }
 .setup.wait .sStep { grid-column: 1 / -1; }
 .setup.wait .sDel { grid-row: 1; }

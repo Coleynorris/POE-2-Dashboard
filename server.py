@@ -76,7 +76,7 @@ def _profiles() -> dict:
         ps.append({"id": p["id"], "name": p["name"], "kind": p.get("kind"), "summary": p.get("summary"),
                    "file": p["file"], "fileExists": path.is_file(), "guides": p.get("guides", []),
                    "dpsGroups": p.get("dps_groups", []), "character": _linked(p), "added": bool(p.get("added"))})
-    setups = [{k: j.get(k) for k in ("id", "name", "status", "error", "steps", "started", "links", "pageLink")}
+    setups = [{k: j.get(k) for k in ("id", "name", "status", "error", "steps", "started", "links", "pageLink", "profileId")} | {"stage": guidegen.stage(j)}
               for j in guidegen.jobs() if j.get("profile") and not j.get("dismissed") and j["status"] != "done"]
     return {"profiles": ps, "setups": setups, "pagesDir": str(pages.DIR), "buildFiles": files, "buildsDir": str(bdir), "league": settings.get("league")}
 
@@ -607,9 +607,12 @@ async def api_builds_new(request: Request):
     try:
         job = await run_in_threadpool(guidegen.start, links + extra, str(body.get("notes") or ""),
                                       str(body.get("name") or ""), None, True, code, saved or None)
+        if saved:
+            await run_in_threadpool(pages.used, saved)
     except ValueError as e:
         return fail(str(e))
-    return ok(job)
+    # not the whole job: it can be waiting for its page already, and its "error" would read as a failed request
+    return ok({"id": job["id"], "name": job["name"]})
 
 
 async def api_builds_remove(request: Request):
@@ -635,9 +638,17 @@ async def api_builds_page(request: Request):
         page = str(body.get("page") or "")
         if page:
             page = pages.load(page.encode("utf-8"), str(body.get("pageName") or ""))
+        elif body.get("saved"):
+            j = guidegen.job(str(body.get("job") or ""))
+            if j["status"] == "running":        # the folder watch was faster than the button
+                return ok({"id": j["id"]})
+            page = await run_in_threadpool(pages.find, j["links"])
         elif not body.get("skip"):
             return fail("Choose the saved page first.")
-        return ok(await run_in_threadpool(guidegen.resume, str(body.get("job") or ""), page or None))
+        j = await run_in_threadpool(guidegen.resume, str(body.get("job") or ""), page or None)
+        if page:
+            await run_in_threadpool(pages.used, page)
+        return ok({"id": j["id"]})
     except (ValueError, KeyError) as e:
         return fail(str(e))
 

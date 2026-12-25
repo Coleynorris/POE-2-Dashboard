@@ -145,6 +145,53 @@ def _files() -> list[Path]:
     return [f for f in DIR.iterdir() if f.is_file() and f.suffix.lower() in TYPES] if DIR.is_dir() else []
 
 
+def _mark_seen(name: str, sig: list) -> None:
+    with _mark:
+        names = {f.name for f in _files()}
+        seen = {k: v for k, v in _seen().items() if k in names}
+        seen[name] = sig
+        settings._write("pages.json", seen)
+
+
+def _sig(f: Path) -> list:
+    return [int(f.stat().st_mtime), f.stat().st_size]
+
+
+def used(page: str) -> None:
+    """The user handed this page over in the app. When the same file is in the folder, do not take it a second time."""
+    want = page.lstrip("\ufeff").replace("\r\n", "\n")
+    for f in _files():
+        try:
+            sig = _sig(f)
+            if _seen().get(f.name) != sig and sig[1] < MAX_BYTES and \
+                    load(f.read_bytes(), f.name).lstrip("\ufeff").replace("\r\n", "\n") == want:
+                _mark_seen(f.name, sig)
+        except OSError:
+            pass
+
+
+def find(links: list[str]) -> str:
+    """"I saved the page": the page in the folder for these links, else the newest one not used yet. ValueError
+    when there is none, or when the browser is still writing it."""
+    files = sorted((f for f in _files() if 0 < f.stat().st_size < MAX_BYTES), key=lambda f: -f.stat().st_mtime)
+    seen, new = _seen(), None
+    for f in files:
+        html = load(f.read_bytes(), f.name)
+        if any(_same(u, url_of(html)) for u in links):
+            new = f
+            break
+        if new is None and seen.get(f.name) != _sig(f):
+            new = f
+    if new is None:
+        raise ValueError("There is no saved page in the folder yet. Save it there as a .html file, or choose the file below.")
+    sig = _sig(new)
+    time.sleep(0.6)
+    if _sig(new) != sig:
+        raise ValueError("Your browser is still saving the page. Wait a moment and press the button again.")
+    _mark_seen(new.name, sig)
+    return load(new.read_bytes(), new.name)
+
+
 def watch(take, busy) -> None:
     """Runs for as long as the app does. take(html, address) starts or continues a build; busy() is true while one
     is being made. A file is taken once it has stopped growing, and only once (again when it is saved again)."""
@@ -153,7 +200,7 @@ def watch(take, busy) -> None:
     while True:
         time.sleep(2)
         try:
-            now = {f.name: [int(f.stat().st_mtime), f.stat().st_size] for f in _files()}
+            now = {f.name: _sig(f) for f in _files()}
             if busy():
                 before = now
                 continue
@@ -163,10 +210,7 @@ def watch(take, busy) -> None:
                     continue
                 html = load((DIR / name).read_bytes(), name)
                 take(html, url_of(html))
-                with _mark:
-                    seen = {k: v for k, v in _seen().items() if k in now}
-                    seen[name] = sig
-                    settings._write("pages.json", seen)
+                _mark_seen(name, sig)
                 break
             before = now
         except Exception as e:      # for example Claude is not connected yet: try again later

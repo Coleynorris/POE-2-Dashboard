@@ -70,9 +70,12 @@ work around that. It asks you for the page instead:
 
 1. Paste the link as usual. A window opens with the steps.
 2. Press **Open the guide**, pick the version you want, and scroll through the page once.
-3. Press **Ctrl+S** and save the page in the **Saved pages** folder the window shows. You can also choose a file you
-   saved somewhere else.
-4. The build goes on by itself as soon as the page is there.
+3. Press **Ctrl+S** and save the page in the **Saved pages** folder the window shows.
+4. The app sees the page within seconds, and the window changes to a progress bar. If it does not, press **I saved the
+   page**. Making the build usually takes 5 to 10 minutes; the progress also stays in the left column.
+
+Your browser saves an .html file and a folder ending in `_files`. The app only needs the .html file, also when you
+choose the file yourself.
 
 ![The app asks you to save the guide page and shows the folder](docs/images/save-page.webp)
 

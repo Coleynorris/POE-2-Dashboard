@@ -442,7 +442,7 @@ def start(links: list[str], notes: str, name: str, character: str | None, profil
     if not links and not notes and not code and not page:
         raise ValueError("Add at least one link or some notes.")
     if len(_running) >= 1:
-        raise ValueError("A guide is already being made. Wait for it to finish or stop it.")
+        raise ValueError(_busy())
     auto_name = not (name or "").strip()
     name = (name or "").strip()[:60] or ("New build" if profile else "Guide " + time.strftime("%Y-%m-%d %H%M"))
     out_file = library.free_name(settings.IMPORTS, "Guide - " + name)
@@ -465,6 +465,22 @@ def start(links: list[str], notes: str, name: str, character: str | None, profil
     return job
 
 
+def _busy() -> str:
+    j = next((j for j in _jobs() if j["id"] in _running), None)
+    return (f'"{j["name"]}" is being made right now. Its progress is in the left column. ' if j else
+            "Another build is being made right now. ") + "Only one can be made at a time: wait for it, or press Stop there."
+
+
+def stage(j: dict) -> int:
+    """How far a build is: 1 reading the guide, 2 Claude makes the build, 3 calculating it, 4 writing the advice."""
+    s = j.get("steps") or []
+    if any(x.startswith(("Writing Trial", "Advice:")) for x in s):
+        return 4
+    if any(x.startswith(("Calculating the build in", "Working out the Trial")) for x in s):
+        return 3
+    return 2 if any(x.startswith("Path of Building:") for x in s) else 1
+
+
 def waiting() -> list[dict]:
     return [j for j in jobs() if j["status"] == "needpage" and not j.get("dismissed")]
 
@@ -477,7 +493,7 @@ def resume(jid: str, page: str | None) -> dict:
     if not chat.status().get("ready"):
         raise ValueError(chat.status().get("reason") or "Claude Code is not ready.")
     if _running:
-        raise ValueError("Another build is being made. This one can go on when it has finished.")
+        raise ValueError(_busy())
     _running[jid] = None
     j.update(status="running", error=None, started=time.time(), finished=None)
     _save(j)
@@ -492,8 +508,10 @@ def take_page(page: str, url: str) -> None:
     j = pages.job_for(waiting(), url)
     if j:
         resume(j["id"], page)
-    else:
-        start([url] if url else [], "", "", None, True, page=page)
+    else:       # nothing waits for it: a new build, with the name and notes of the same link if it was added before
+        old = next((j for j in jobs() if j["status"] == "needpage" and any(pages._same(u, url) for u in j["links"])), {})
+        start(old.get("links") or ([url] if url else []), old.get("userNotes") or "",
+              "" if old.get("autoName", True) else old["name"], None, True, page=page)
 
 
 def dismiss(jid: str) -> None:

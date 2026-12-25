@@ -978,7 +978,8 @@ function show(tab) {
 const go = tab => { if (location.hash.slice(1) === tab) show(tab); else location.hash = tab; };
 window.addEventListener("hashchange", () => { show(location.hash.slice(1)); scrollTo(0, 0); $("#main").focus({ preventScroll: true }); });
 function drawBuilds() {
-  $("#builds").innerHTML = state.profiles.map(p => `<div class="bRow"><button role="radio" data-p="${p.id}" aria-checked="${p.id === state.profile}">${esc(p.name)}</button>${p.added ? `<button class="bDel ghost" data-del="${p.id}" aria-label="Remove ${esc(p.name)} from the list" title="Remove from the list">&times;</button>` : ""}</div>`).join("");
+  const html = state.profiles.map(p => `<div class="bRow"><button role="radio" data-p="${p.id}" aria-checked="${p.id === state.profile}">${esc(p.name)}</button>${p.added ? `<button class="bDel ghost" data-del="${p.id}" aria-label="Remove ${esc(p.name)} from the list" title="Remove from the list">&times;</button>` : ""}</div>`).join("");
+  if (html !== state.buildsHtml) { state.buildsHtml = html; $("#builds").innerHTML = html; }   // keeps the focus while nothing changes
   $$("#builds .bDel").forEach(b => b.onclick = async e => {
     e.stopPropagation();
     const p = state.profiles.find(x => x.id === b.dataset.del);
@@ -993,6 +994,7 @@ function drawBuilds() {
     state.loaded = {}; state.plan = 0; $("#chatLog").innerHTML = ""; drawBuilds(); show(state.tab);
   });
 }
+const pollProfiles = () => loadProfiles().catch(() => { clearTimeout(state.setupTimer); state.setupTimer = setTimeout(pollProfiles, 8000); });
 async function loadProfiles() {
   const d = await api("/api/profiles");
   const before = new Set(state.profiles.map(p => p.id));
@@ -1006,25 +1008,40 @@ async function loadProfiles() {
   const fresh = before.size ? d.profiles.filter(p => !before.has(p.id)) : [];
   fresh.forEach(p => { const b = $(`#builds button[data-p="${p.id}"]`); if (b) b.classList.add("fresh"); });
   clearTimeout(state.setupTimer);
-  if (state.setups.some(s => s.status === "running" || s.status === "needpage")) state.setupTimer = setTimeout(() => loadProfiles().catch(() => {}), 5000);
+  // always look again: a page saved in the folder can start a build at any moment
+  const soon = state.setups.some(s => s.status === "running" || s.status === "needpage");
+  state.setupTimer = setTimeout(pollProfiles, soon ? 3000 : 8000);
 }
 /* ---------- "Add a build" (left rail) ----------
    A link or Path of Building code, plus optional notes and extra sources. The guide builder agent makes the
    build file and a written guide (a few minutes); the build then joins the list and its chat uses everything. */
+const STAGES = ["Reading the guide", "Claude is making the build", "Calculating it in Path of Building", "Writing Trial and Waystone advice"];
+/** Progress of a build being made: which of the four parts it is in, the last thing done, and the time so far. */
+function progress(s) {
+  const n = s.stage || 1, min = Math.max(0, Math.floor((Date.now() / 1000 - s.started) / 60)), last = (s.steps || []).slice(-1)[0] || "Starting";
+  return `<div class="pBar" role="progressbar" aria-label="Making the build" aria-valuemin="1" aria-valuemax="4" aria-valuenow="${n}">${STAGES.map((_, i) => `<i class="${i + 1 < n ? "on" : i + 1 === n ? "now" : ""}"></i>`).join("")}</div>
+    <div class="pStage">Step ${n} of 4: ${esc(STAGES[n - 1])}</div>
+    <div class="pLast">${esc(last)} · ${min < 1 ? "less than a minute" : min + " min"} so far</div>`;
+}
 function drawSetups() {
   const el = $("#setups"); if (!el) return;
-  el.innerHTML = (state.setups || []).map(s => {
-    const run = s.status === "running", wait = s.status === "needpage", last = (s.steps || []).slice(-1)[0] || "Starting";
+  const html = (state.setups || []).map(s => {
+    const run = s.status === "running", wait = s.status === "needpage";
     return `<div class="setup ${run ? "run" : wait ? "wait" : "bad"}" title="${esc((s.steps || []).join("\n"))}">
       <div class="sName">${run ? '<span class="spin"></span>' : ""}${esc(s.name)}</div>
-      <div class="sStep small">${run ? esc(last) : wait ? `${esc(s.error)} <button class="linkBtn sPage" data-job="${s.id}">Save the guide page</button> and the build goes on by itself.` : `<span class="err">${esc(s.error || "Could not set it up.")}</span>`}</div>
+      <div class="sStep small">${run ? progress(s) : wait ? `${esc(s.error)} <button class="linkBtn sPage" data-job="${s.id}">Save the guide page</button> and the build goes on by itself.` : `<span class="err">${esc(s.error || "Could not set it up.")}</span>`}</div>
       <button class="ghost sDel" data-job="${s.id}">${run ? "Stop" : "Remove"}</button></div>`;
   }).join("");
+  const running = state.setups.find(s => s.status === "running"), isNew = running && state.shown !== running.id;
+  state.shown = running ? running.id : null;
+  if (html !== state.setupsHtml) { state.setupsHtml = html; el.innerHTML = html; }     // keeps the focus while nothing changes
+  if (isNew) $(".setup.run", el).scrollIntoView({ block: "nearest" });
   $$(".sPage", el).forEach(b => b.onclick = () => pageDialog(b.dataset.job));
   // a build that just started waiting for its page: show the steps once, and close them when it goes on
   const waits = state.setups.filter(s => s.status === "needpage").map(s => s.id), dlg = $("#pageDlg");
   state.asked = state.asked || new Set();
-  if (dlg.open && !waits.includes(dlg.dataset.job)) dlg.close();
+  if (dlg.open && !waits.includes(dlg.dataset.job)) pageRunning(dlg.dataset.job);
+  else if (dlg.open && $("#pgAsk").hidden) pageDialog(dlg.dataset.job);       // that page could not be read: ask again
   const next = waits.find(id => !state.asked.has(id));
   if (next && !document.querySelector("dialog[open]")) pageDialog(next);
   $$("#setups .sDel", el).forEach(b => b.onclick = async () => {
@@ -1032,12 +1049,27 @@ function drawSetups() {
     try { await post("/api/builds/remove", { job: b.dataset.job }); await loadProfiles(); } catch (err) { alert(err.message); }
   });
 }
+/** The same window once the page was found: how far the build is, then a button to open it. */
+function pageRunning(id) {
+  const dlg = $("#pageDlg"), s = state.setups.find(x => x.id === id), p = state.profiles.find(x => x.id === "b" + id);
+  if (!s && !p) return dlg.close();        // removed
+  const bad = s && s.status !== "running";
+  $("#pgAsk").hidden = true; $("#pgRun").hidden = false; dlg.setAttribute("aria-labelledby", "pgRunTitle");
+  $("#pgRunTitle").textContent = s ? (bad ? "The build was not added" : `Making ${s.name}`) : `${p.name} is ready`;
+  const h = !s ? "" : bad ? `<span class="err">${esc(s.error || "Could not set it up.")}</span>` : progress(s);
+  if ($("#pgProg").innerHTML !== h) $("#pgProg").innerHTML = h;
+  $("#pgRunNote").textContent = !s ? "It is in the list on the left." : bad ? "" : "This usually takes 5 to 10 minutes. You can close this window: the progress stays in the left column.";
+  $("#pgShow").hidden = !!s || !p;
+  $("#pgShow").onclick = () => { dlg.close(); const b = $(`#builds button[data-p="${p.id}"]`); if (b) b.click(); go("overview"); };
+  $("#pgHide").onclick = $(".dlgX", $("#pgRun")).onclick = () => dlg.close();
+}
 /** The steps for saving a guide page the app may not read itself. The server watches the folder. */
 function pageDialog(id) {
   const s = state.setups.find(x => x.id === id), dlg = $("#pageDlg"), msg = $("#pgMsg"); if (!s) return;
   state.asked.add(id); dlg.dataset.job = id;
+  $("#pgAsk").hidden = false; $("#pgRun").hidden = true; dlg.setAttribute("aria-labelledby", "pgTitle");
   const err = e => { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; };
-  const go = async body => { msg.textContent = ""; try { await post("/api/builds/page", { job: id, ...body }); dlg.close(); await loadProfiles(); } catch (e) { err(e); } };
+  const go = async body => { msg.textContent = ""; $("#pgSaved").disabled = true; try { await post("/api/builds/page", { job: id, ...body }); await loadProfiles(); } catch (e) { err(e); } $("#pgSaved").disabled = false; };
   msg.textContent = ""; $("#pgFile").value = "";
   $("#pgTitle").textContent = `Save the guide page: ${s.name}`;
   $("#pgWhy").textContent = s.error || ""; $("#pgDir").textContent = state.pagesDir || "";
@@ -1045,8 +1077,9 @@ function pageDialog(id) {
   $("#pgCopy").onclick = async () => { try { await navigator.clipboard.writeText(state.pagesDir); msg.textContent = "Path copied."; } catch { getSelection().selectAllChildren($("#pgDir")); msg.textContent = "Press Ctrl+C to copy the path."; } };
   $("#pgFolder").onclick = () => post("/api/builds/page", { folder: true }).catch(err);
   $("#pgFile").onchange = async e => { const f = e.target.files[0]; if (f) go({ page: await f.text(), pageName: f.name }); };
+  $("#pgSaved").onclick = () => go({ saved: true });
   $("#pgSkip").onclick = () => go({ skip: true });
-  $(".dlgX", dlg).onclick = () => dlg.close();
+  $(".dlgX", $("#pgAsk")).onclick = () => dlg.close();
   if (!dlg.open) dlg.showModal();
 }
 function addTab(t) {
@@ -1072,7 +1105,7 @@ function wireAddBuild() {
       await post("/api/builds/new", { source: src, page: file ? await file.text() : "", pageName: file ? file.name : "", name: $("#abName").value, notes: $("#abNotes").value, sources: $("#abSources").value });
       ["#abSrc", "#abName", "#abNotes", "#abSources", "#abPage"].forEach(s => $(s).value = "");
       close(); await loadProfiles();
-    } catch (err) { msg.innerHTML = `<span class="err">${esc(err.message)}</span>`; $("#abGo").disabled = false; }
+    } catch (err) { msg.innerHTML = `<span class="err">${esc(err.message)}</span>`; $("#abGo").disabled = false; loadProfiles().catch(() => {}); }
   };
 }
 /** Tells the dashboard this tab is open. It stops itself a few seconds after its last tab is closed. */

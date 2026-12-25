@@ -174,7 +174,9 @@ have a small x in the list to take them off it (`POST /api/builds/remove`; the f
 Saved guide pages (`pages.py`): a web link is asked for once, openly. When the site refuses programs, or the gear or
 tree could not be read, the build gets the status `needpage` and the page shows how to save the guide. `pages.watch`
 looks at the `Saved pages` folder every 2 seconds, takes a file once it has stopped growing, and continues the waiting
-build with the same address (or starts a new one). `pages.read` uses a Path of Building code or a Mobalytics planner
+build with the same address (or starts a new one). "I saved the page" (`pages.find`) does the same at once, also with
+a page used before. The page asks for the list every 8 seconds (3 while something is being made), so a build started by
+the folder always shows, with its progress (`guidegen.stage`: 1 to 4). `pages.read` uses a Path of Building code or a Mobalytics planner
 (`mobalytics.py`) as it is; otherwise Claude gets the page's text, picture names and planner data and rebuilds the
 build. A finished file without worn gear or a main passive tree is deleted and never listed (`guidegen._missing`).
 
