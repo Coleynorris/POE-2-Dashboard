@@ -661,14 +661,22 @@ def busy() -> bool:
     return any(j["state"] != "failed" for j in list(_jobs.values()))
 
 
+AFTER = None     # set by the server: what else to calculate once Claude's rotation of a view is there
+
+
 def _work() -> None:
+    import build
     while True:
         sig, p, view = _queue.get()
         job = _jobs[sig]
         job.update(state="running", step="starting", since=time.time())
         try:
             make(p, view, sig, lambda s: job.update(step=s))
+            job.update(step="saving the result")
+            build.overview(p["id"], view[0], view[1], skillset=view[2])      # so the page opens it at once
             _jobs.pop(sig, None)
+            if AFTER:
+                AFTER(p["id"], view)
         except Exception as e:
             print("damage calculation failed:", p["id"], repr(e), flush=True)
             job.update(state="failed", error=str(e)[:300], step=None)
@@ -686,6 +694,7 @@ def _start(sig: str, p: dict, view: tuple) -> dict:
 
 def status(pid: str, spec=None, itemset=None, skillset=None, start: bool = True, again: bool = False) -> dict:
     """Is the rotation of this view ready? Starts the calculation when there is none (or `again`)."""
+    import build
     p = settings.profile(pid)
     sig = signature(p, settings.build_path(p), spec, itemset, skillset)
     with _lock:
@@ -697,7 +706,7 @@ def status(pid: str, spec=None, itemset=None, skillset=None, start: bool = True,
                 qsig = signature(q, settings.build_path(q))
                 if qsig not in _jobs and not _file(qsig).is_file():
                     _start(qsig, q, (None, None, None))
-            job = _start(sig, p, (spec, itemset, skillset))
+            job = _start(sig, p, build.normal(p, settings.build_path(p), spec, itemset, skillset)[:3])
     if not job:
         return {"state": "ready" if have else "none"}
     return {"state": job["state"], "step": job["step"], "error": job["error"], "seconds": round(time.time() - job["since"]),

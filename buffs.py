@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 from pathlib import Path
 
 import dps
@@ -250,7 +251,7 @@ def summary(d: dict) -> dict:
             "progress": (_scanning.get(d["key"]) or {}).get("progress")}
 
 
-def scan(pid: str, spec=None, itemset=None, skillset=None) -> None:
+def scan(pid: str, spec=None, itemset=None, skillset=None, wait: bool = False) -> None:
     """Measure, one option at a time, how much each buff changes the damage figure. Slow: runs in the background."""
     import build
     p = settings.profile(pid)
@@ -289,11 +290,12 @@ def scan(pid: str, spec=None, itemset=None, skillset=None) -> None:
                     except PobError:
                         effects[it["var"]] = None
                 state["progress"] = round(100 * (i + 1) / max(1, len(todo)))
+                time.sleep(0.05)        # let a click that waits for the engine go first
             with _lock:
                 # drop this build's results from before its file, counted skills or buff choices changed
                 for k in [k for k in _scans if json.loads(k)[:2] == [pid, path] and json.loads(k)[2:5] != json.loads(key)[2:5]]:
                     del _scans[k]
-                if len(_scans) > 60:
+                if len(_scans) > 400:
                     _scans.clear()
                 _scans[key] = {"done": True, "effects": effects}
                 try:
@@ -304,6 +306,8 @@ def scan(pid: str, spec=None, itemset=None, skillset=None) -> None:
         finally:
             _scanning.pop(key, None)
 
+    if wait:
+        return work()
     threading.Thread(target=work, daemon=True).start()
 
 
@@ -326,6 +330,15 @@ def set_choice(pid: str, var: str | None = None, value=None, off: bool | None = 
     return settings.save_profile(pid, {"buffs": b})
 
 
-def live(key: str) -> dict | None:
+def live(key: str, saved: dict | None = None) -> dict | None:
+    """The buffs with their measured effects; `saved` is what was kept with the calculation (after a restart)."""
     d = _decisions.get(key)
-    return summary(d) if d else None
+    if d:
+        return summary(d)
+    if not saved or not saved.get("items"):
+        return saved
+    scan = _scans.get(key) or {}
+    eff = scan.get("effects") or {}
+    run = _scanning.get(key)
+    return {**saved, "items": [{**it, "effect": eff.get(it["var"])} for it in saved["items"]],
+            "scan": "done" if scan.get("done") else "running" if run else "none", "progress": (run or {}).get("progress")}

@@ -174,8 +174,14 @@ async def api_overview(request: Request):
     def run():
         view = _int(q.get("spec")), _int(q.get("itemset")), _int(q.get("skillset"))
         ov = build.overview(q["profile"], view[0], view[1], q.get("refresh") == "1", _int(q.get("ws")), view[2])
-        return {**ov, "dpsNotes": settings.profile(q["profile"]).get("dps_notes") or "",
-                "dpsJob": dps.status(q["profile"], *view)}     # starts Claude's calculation when there is none yet
+        p = settings.profile(q["profile"])
+        path = settings.build_path(p)
+        # Claude's calculation starts by itself for the build's own versions, not for every mix of sets on the way
+        norm = build.normal(p, path, *view)[:3]
+        own = p.get("custom") or norm in build.views(p, path) and (not any(norm) or build.full(p, norm))
+        return {**ov, "dpsNotes": p.get("dps_notes") or "", "versions": build.versions(p, path),
+                "buffs": buffs.live(ov.get("buffsKey") or "", ov.get("buffs")) or {},
+                "dpsJob": dps.status(q["profile"], *view, start=bool(own))}
     return await safe(run)
 
 
@@ -400,6 +406,51 @@ def _waystones(pid: str, src: str | None = None) -> dict:
 _tips_running: dict[str, str] = {}
 
 
+def _save_views(pid: str, say=None) -> None:
+    """Calculate every version of a build that is not kept yet, with both weapon sets, so switching is instant."""
+    p = settings.profile(pid)
+    todo = build.views(p)
+    for n, v in enumerate(todo, 1):
+        if say and len(todo) > 1:
+            say(f"Calculating version {n} of {len(todo)}")
+        try:
+            if not build.is_saved(pid, *v):
+                build.overview(pid, v[0], v[1], skillset=v[2])
+            ov = build.overview(pid, v[0], v[1], skillset=v[2])
+            if any(str(g.get("slot")).endswith(" Swap") for g in ov.get("gear") or []):
+                other = 1 if (ov.get("weaponSet") or {}).get("active") == 2 else 2
+                if not build.is_saved(pid, *v, other):
+                    build.overview(pid, v[0], v[1], weaponset=other, skillset=v[2])
+        except Exception as e:      # one odd set must not stop the others
+            print("could not calculate a version:", pid, v, e)
+
+
+MAX_CLAUDE = 4      # versions of a new build Claude works out by itself; further ones when they are opened
+
+
+def _claude_views(pid: str) -> None:
+    """Let Claude work out the damage of a new build's versions, one after the other, in the background."""
+    p = settings.profile(pid)
+    first, *rest = build.views(p)
+    size = {(x["itemset"], x["skillset"]): x["points"] for x in build.versions(p)}
+    shown = build._shown(p, settings.build_path(p))
+    points = lambda v: size.get((v[1] or shown[1], v[2] or shown[2]), 0)
+    # the version the build opens with, then the most complete ones (the endgame before the levelling stages)
+    for v in [first, *sorted((v for v in rest if size and build.full(p, v)), key=lambda v: -points(v))][:MAX_CLAUDE]:
+        dps.status(pid, *v)
+
+
+def _after_claude(pid: str, view: tuple) -> None:
+    """Claude's damage of a view is there: also save what is calculated from it, so nothing is left for a click."""
+    try:
+        _save_views(pid)
+        if tuple(view) == (None, None, None):
+            _trials(pid), _waystones(pid)
+        buffs.scan(pid, *view, wait=True)
+    except Exception as e:
+        print("could not finish saving:", pid, e)
+
+
 def prepare_profile(pid: str, step=None, advice: bool = True) -> None:
     """Everything about a guide build that does not change: the Path of Building calculation (kept on disk), the
     enemy-resistance numbers of the Trials and Waystones tabs (kept on disk), the passive tree, and the advice
@@ -407,6 +458,7 @@ def prepare_profile(pid: str, step=None, advice: bool = True) -> None:
     say = step or (lambda s: None)
     say("Calculating the build in Path of Building")
     ov = build.overview(pid)
+    _save_views(pid, say)
     say("Working out the Trial and Waystone numbers")
     tr, ws = _trials(pid), _waystones(pid)
     try:
@@ -423,6 +475,8 @@ def prepare_profile(pid: str, step=None, advice: bool = True) -> None:
             tips.make(pid, ov, tr, ws, note)
         finally:
             _tips_running.pop(pid, None)
+    if advice:
+        _claude_views(pid)
 
 
 def _make_tips(pid: str) -> dict:
@@ -459,6 +513,8 @@ def _warm_guides() -> None:
         try:
             if not build.is_saved(p["id"]):
                 prepare_profile(p["id"], advice=False)
+            elif not p.get("custom"):
+                _save_views(p["id"])
         except Exception as e:
             print("warm-up failed:", p.get("id"), e)
 
@@ -733,10 +789,11 @@ async def api_chat(request: Request):
 # ------------------------------------------------------------------- buffs --
 def _buffs(pid: str, start_scan: bool = True, spec=None, itemset=None, skillset=None, ws=None) -> dict:
     ov = build.overview(pid, spec, itemset, False, ws, skillset)
-    out = buffs.live(ov.get("buffsKey") or "") or ov.get("buffs") or {}
+    out = buffs.live(ov.get("buffsKey") or "", ov.get("buffs")) or {}
     if start_scan and out.get("scan") == "none":
-        buffs.scan(pid, spec, itemset, skillset)
-        out = buffs.live(ov.get("buffsKey") or "") or out
+        p = settings.profile(pid)
+        buffs.scan(pid, *build.normal(p, settings.build_path(p), spec, itemset, skillset)[:3])
+        out = buffs.live(ov.get("buffsKey") or "", ov.get("buffs")) or out
     out["headline"] = ov.get("headline")
     return out
 
@@ -930,5 +987,6 @@ if __name__ == "__main__":
     threading.Thread(target=_refresh_kb, daemon=True).start()
     threading.Thread(target=_warm_guides, daemon=True).start()
     guidegen.PREPARE = prepare_profile
+    dps.AFTER = _after_claude
     threading.Thread(target=pages.watch, args=(guidegen.take_page, lambda: bool(guidegen._running)), daemon=True).start()
     uvicorn.run(app, host="127.0.0.1", port=int(settings.get("port")), log_level="warning")

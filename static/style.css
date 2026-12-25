@@ -84,6 +84,9 @@ label.fl { display: grid; gap: var(--s1); color: var(--dim); font-size: var(--f-
 label.fl > * { font-weight: 400; font-size: var(--f-md); }
 .pick { color: var(--dim); font-size: var(--f-sm); display: inline-flex; align-items: center; gap: var(--s2); }
 .pick select { max-width: 100%; }
+.mixSets > summary { cursor: pointer; color: var(--dim); font-size: var(--f-sm); }
+.mixSets[open] { flex-basis: 100%; }
+.mixSets > .row { margin-top: var(--s2); }
 .seg { display: inline-flex; border: 1px solid var(--ctl); border-radius: var(--r2); overflow: hidden; }
 .seg button { border: 0; border-radius: 0; background: transparent; color: var(--dim); min-height: 30px; }
 .seg button + button { border-left: 1px solid var(--line); }

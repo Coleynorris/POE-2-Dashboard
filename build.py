@@ -96,6 +96,96 @@ def _stage(p: dict, path: str) -> tuple[int | None, int | None, int | None]:
     return _stage_cache[key]
 
 
+_sets_cache: dict[tuple, dict] = {}
+
+
+def _sets(path: str) -> dict:
+    """The build file's trees, gear sets and skill sets as [(number, title, size)], and which ones it opens with."""
+    key = (path, _mtime(path))
+    if key not in _sets_cache:
+        root = ET.parse(path).getroot()
+        t, i, s = root.find("Tree"), root.find("Items"), root.find("Skills")
+
+        def num(el, attr):
+            v = el.attrib.get(attr, "") if el is not None else ""
+            return int(v) if v.isdigit() else 1
+        out = {"spec": [(n, x.attrib.get("title") or "", len([a for a in (x.attrib.get("nodes") or "").split(",") if a]))
+                        for n, x in enumerate(t.iter("Spec") if t is not None else [], 1)],
+               "itemset": [(int(x.attrib["id"]), x.attrib.get("title") or "", 0) for x in (i.iter("ItemSet") if i is not None else [])
+                           if x.attrib.get("id", "").isdigit()],
+               "skillset": [(int(x.attrib["id"]), x.attrib.get("title") or "", 0) for x in (s.iter("SkillSet") if s is not None else [])
+                            if x.attrib.get("id", "").isdigit()],
+               "active": (num(t, "activeSpec"), num(i, "activeItemSet"), num(s, "activeSkillSet")),
+               "ws": {int(x.attrib["id"]): num(x, "weaponSet") if "weaponSet" in x.attrib else 2 if x.attrib.get("useSecondWeaponSet") == "true" else 1
+                      for x in (i.iter("ItemSet") if i is not None else []) if x.attrib.get("id", "").isdigit()}}
+        _sets_cache.clear() if len(_sets_cache) > 40 else None
+        _sets_cache[key] = out
+    return _sets_cache[key]
+
+
+def _shown(p: dict, path: str) -> tuple[int, int, int]:
+    """The tree, gear set and skill set the build opens with."""
+    return tuple(a or b for a, b in zip(_stage(p, path), _sets(path)["active"]))
+
+
+def normal(p: dict, path: str, spec=None, itemset=None, skillset=None, weaponset=None) -> tuple:
+    """The same view always gets the same name, so its saved result is found again: a choice that equals what the
+    build opens with counts as no choice."""
+    d = _shown(p, path)
+    view = [None if v == w else v for v, w in zip((spec, itemset, skillset), d)]
+    return (*view, None if weaponset == _sets(path)["ws"].get(itemset or d[1], 1) else weaponset)
+
+
+def versions(p: dict, path: str | None = None) -> list[dict]:
+    """The versions of a guide build: a gear set with the tree and the skill set of the same name ("Late: Min-Max"
+    takes the tree "Late" when it has none of its own). [] when the names do not belong together."""
+    path = path or settings.build_path(p)
+    s = _sets(path)
+    if len(s["itemset"]) < 2:
+        return []
+    low = lambda t: re.sub(r"\s+", " ", t).strip().lower()
+
+    def match(kind: str, title: str):
+        rows = s[kind]
+        if len(rows) == 1:
+            return rows[0]
+        t, head = low(title), low(title.split(":")[0])
+        return (next((r for r in rows if low(r[1]) == t), None)
+                or next((r for r in reversed(rows) if low(r[1]).startswith(t + ":")), None)     # its last stage
+                or next((r for r in rows if low(r[1]) == head), None))
+    out = []
+    for n, title, _ in s["itemset"]:
+        tree, skills = match("spec", title) if title else None, match("skillset", title) if title else None
+        if tree and skills:
+            out.append({"title": title, "spec": tree[0], "itemset": n, "skillset": skills[0], "points": tree[2]})
+    return out if len(out) > 1 else []
+
+
+def views(p: dict, path: str | None = None) -> list[tuple]:
+    """The views worth having ready: the one the build opens with first, then every version, or each other tree,
+    gear set and skill set on its own when the build has no versions."""
+    path = path or settings.build_path(p)
+    vs = versions(p, path)
+    if vs:
+        rest = [(v["spec"], v["itemset"], v["skillset"]) for v in vs]
+    else:
+        s = _sets(path)
+        rest = [(r[0], None, None) for r in s["spec"]] + [(None, r[0], None) for r in s["itemset"]] + [(None, None, r[0]) for r in s["skillset"]]
+    out = [(None, None, None)]
+    for v in rest:
+        v = normal(p, path, *v)[:3]
+        if v not in out:
+            out.append(v)
+    return out
+
+
+def full(p: dict, view: tuple) -> bool:
+    """A view with a real passive tree (some guides have a "must haves" list saved as a version)."""
+    path = settings.build_path(p)
+    spec = view[0] or _shown(p, path)[0]
+    return next((r[2] for r in _sets(path)["spec"] if r[0] == spec), 0) >= 20
+
+
 def _prepare(p: dict, path: str, spec: int | None = None, itemset: int | None = None,
              weaponset: int | None = None, skillset: int | None = None) -> dict:
     """Load the build and switch on the buffs the dashboard counts (see buffs.py)."""
@@ -284,27 +374,30 @@ def _ov_save(p: dict, key: tuple, res: dict) -> None:
         f = _ov_file(p, key)
         f.write_text(json.dumps(res), encoding="utf-8")
         mine = sorted(_OV_DIR.glob(f.name.rsplit("-", 1)[0] + "-*.json"), key=lambda x: -x.stat().st_mtime)
-        for old in mine[12:]:      # keep the 12 newest views (tree / gear / skill set choices) per build
+        for old in mine[80:]:      # keep the 80 newest views (tree / gear / skill set choices) per build
             old.unlink(missing_ok=True)
     except Exception as e:
         print("could not keep the calculation on disk:", e)
 
 
-def is_saved(pid: str) -> bool:
-    """True when the build's default view is already calculated and kept on disk."""
+def _ov_key(p: dict, path: str, spec, itemset, skillset, weaponset) -> tuple:
+    return (p["id"], path, _mtime(path), spec, itemset, weaponset, skillset, p.get("tree"), p.get("gear"), p.get("skills"),
+            tuple(p.get("dps_groups") or []), buffs.signature(p), dps.stamp(dps.signature(p, path, spec, itemset, skillset)))
+
+
+def is_saved(pid: str, spec=None, itemset=None, skillset=None, weaponset=None) -> bool:
+    """True when this view of the build is already calculated and kept on disk."""
     p = settings.profile(pid)
     path = settings.build_path(p)
-    key = (pid, path, _mtime(path), None, None, None, None, p.get("tree"), p.get("gear"), p.get("skills"),
-           tuple(p.get("dps_groups") or []), buffs.signature(p), dps.stamp(dps.signature(p, path)))
-    return _ov_file(p, key).is_file()
+    return _ov_file(p, _ov_key(p, path, *normal(p, path, spec, itemset, skillset, weaponset))).is_file()
 
 
 def overview(pid: str, spec: int | None = None, itemset: int | None = None, force: bool = False,
              weaponset: int | None = None, skillset: int | None = None) -> dict:
     p = settings.profile(pid)
     path = settings.build_path(p)
-    key = (pid, path, _mtime(path), spec, itemset, weaponset, skillset, p.get("tree"), p.get("gear"), p.get("skills"),
-           tuple(p.get("dps_groups") or []), buffs.signature(p), dps.stamp(dps.signature(p, path, spec, itemset, skillset)))
+    spec, itemset, skillset, weaponset = normal(p, path, spec, itemset, skillset, weaponset)
+    key = _ov_key(p, path, spec, itemset, skillset, weaponset)
     keep = not p.get("custom")
     with _cache_lock:
         if not force and key in _cache:
@@ -320,6 +413,9 @@ def overview(pid: str, spec: int | None = None, itemset: int | None = None, forc
             except Exception:
                 pass
     with POB.lock:
+        with _cache_lock:       # calculated by someone else while this waited for the engine
+            if not force and key in _cache:
+                return _cache[key]
         bd = _prepare(p, path, spec, itemset, weaponset, skillset)
         char = POB.call("get_character")
         try:
@@ -363,6 +459,7 @@ def overview(pid: str, spec: int | None = None, itemset: int | None = None, forc
            "damageTypes": mtypes, "items": equipped_items(path, itemset or isets.get("activeItemSet")),
            "gear": gear, "weaponSet": wset, "buffs": buffs.summary(bd), "buffsKey": bd["key"],
            "headline": _headline(p, m)}
+    res["buffs"]["scan"] = "none"       # measured on its own and kept by buffs.py
     res = json.loads(json.dumps(res))   # the same shape whether it comes from memory or from disk
     with _cache_lock:
         _cache.clear() if len(_cache) > 12 else None

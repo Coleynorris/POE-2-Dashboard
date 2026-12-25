@@ -476,7 +476,7 @@ def stage(j: dict) -> int:
     s = j.get("steps") or []
     if any(x.startswith(("Writing Trial", "Advice:")) for x in s):
         return 4
-    if any(x.startswith(("Calculating the build in", "Working out the Trial")) for x in s):
+    if any(x.startswith(("Calculating the build in", "Calculating version", "Working out the Trial")) for x in s):
         return 3
     return 2 if any(x.startswith("Path of Building:") for x in s) else 1
 

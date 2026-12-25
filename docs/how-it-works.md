@@ -92,6 +92,14 @@ tool is for is in `PRODUCT.md`. They follow the Impeccable and UI UX Pro Max des
 
 ## Skill set picker
 
+When the names of the gear sets, trees and skill sets belong together, the build header has one **Version** picker that
+switches all three (`build.versions`); the separate pickers are under "Mix tree, gear and skills". Every version is
+calculated and kept when the build is added (`server._save_views`), with both weapon sets. Claude works out the damage
+of up to 4 versions in the background, the one the build opens with first and then the most complete; the others when
+they are opened. After each one the buff values and the Trial and Waystone numbers are saved too (`_after_claude`).
+A choice that equals what the build opens with counts as no choice (`build.normal`), so going back never recalculates.
+Mixes of sets do not start Claude by themselves.
+
 The build header has three independent pickers: Tree, Gear set and Skill set (the gem sets of the PoB file),
 so the endgame tree can be shown with early gems and so on. `skills` in a profile names the gem set shown
 first (for example "Late"). The picker only appears when the file has more than one gem set.
@@ -203,7 +211,7 @@ Settings: `POE2_KB_DIR`, `POE2_MCP_DIR` in `.env`.
 - **Saved calculations.** `build.overview` keeps the result of guide builds (the left column, not My character) in
   `data/cache/overview/<id>-<hash>.json`. The hash covers the file and its save time, the chosen tree / gear / skill /
   weapon set, the counted buffs, the damage groups and Path of Building's version, so a change recalculates and
-  nothing stale is shown. 12 views kept per build. My character builds are recalculated on each start.
+  nothing stale is shown. 80 views kept per build. My character builds are recalculated on each start.
   A cold open goes from several seconds to a few milliseconds.
 - **Prepared on add.** After "Add a build" makes the file, `server.prepare_profile` (hooked in as
   `guidegen.PREPARE`) calculates the build, the Trial / Waystone enemy-resistance numbers (`data/cache/impacts.json`),

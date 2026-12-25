@@ -164,7 +164,9 @@ function gearPanel(gear, ws) {
 const VIEW = {};   // per container: which build it shows and the tree / gear set picked there
 async function renderBuild(el, pid, refresh) {
   const v = VIEW[el.id] && VIEW[el.id].pid === pid ? VIEW[el.id] : (VIEW[el.id] = { pid, spec: null, itemset: null, skillset: null, ws: null });
-  buildSkeleton(el, "Calculating in Path of Building");
+  // a saved view is there at once: keep the page on screen, and only say "calculating" when it takes longer
+  const same = el.dataset.pid === pid && $(".bsum", el);
+  const slow = setTimeout(() => buildSkeleton(el, "Calculating in Path of Building"), same ? 500 : 0);
   try {
     const q = new URLSearchParams({ profile: pid });
     if (v.spec) q.set("spec", v.spec);
@@ -173,7 +175,9 @@ async function renderBuild(el, pid, refresh) {
     if (v.ws) q.set("ws", v.ws);
     if (refresh) q.set("refresh", "1");
     const o = await api("/api/overview?" + q);
+    clearTimeout(slow);
     if (VIEW[el.id] !== v) return;
+    el.dataset.pid = pid;
     const c = o.character, h = o.herald, s = o.stats;
     const sel = (cls, list, cur, key, label) => list.length > 1 ? `<label class="pick">${label}<select class="${cls}">${list.map(x =>
       `<option value="${x[key]}" ${x[key] == cur ? "selected" : ""}>${esc(x.title || "Default")}</option>`).join("")}</select></label>` : "";
@@ -193,13 +197,17 @@ async function renderBuild(el, pid, refresh) {
     const headBuff = added && wsCur === (v.wsDefault || wsCur) ? `<div class="sub bsub">with the buffs listed below &middot; <b>${fmt(bf.fileHeadline)}</b> as the file was saved (${pct(o.headline, bf.fileHeadline)})</div>` : "";
 
     const guides = (state.profiles.find(p => p.id === pid) || {}).guides || [];
+    // a guide's version is a tree, a gear set and a skill set that belong together: one choice switches all three
+    const sets = sel("specSel", o.specs.specs, o.specs.activeSpec, "index", "Tree") + sel("isetSel", o.itemSets.itemSets, o.itemSets.activeItemSet, "id", "Gear set")
+      + sel("sksetSel", (o.skillSets || {}).skillSets || [], (o.skillSets || {}).activeSkillSet, "id", "Skill set");
+    const vers = o.versions || [], cur = vers.findIndex(x => x.spec == o.specs.activeSpec && x.itemset == o.itemSets.activeItemSet && (x.skillset == (o.skillSets || {}).activeSkillSet || ((o.skillSets || {}).skillSets || []).length < 2));
+    const pickers = vers.length ? `<label class="pick">Version<select class="verSel">${cur < 0 ? '<option value="" selected>Your own mix</option>' : ""}${vers.map((x, i) => `<option value="${i}" ${i === cur ? "selected" : ""}>${esc(x.title)}</option>`).join("")}</select></label>
+      <details class="mixSets" ${cur < 0 || v.mix ? "open" : ""}><summary>Mix tree, gear and skills</summary><div class="row">${sets}</div></details>` : sets;
     const html = `<header class="card bsum"><div class="bsId"><h1>${esc(o.name)}</h1>
         <div class="sub"><b>${esc(c.ascendClassName || c.className)}</b> ${esc(c.className)} &middot; level <b>${c.level}</b> &middot; ${esc(o.file.split(/[\\/]/).pop())} &middot; saved ${ago(o.fileModified)}</div>
         ${guides.length ? `<div class="sub">Guide followed: ${guides.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join(" &middot; ")}</div>` : ""}</div>
       <div class="bsDmg">${head}${headJob}<div class="sub dpsJob" aria-live="polite"></div>${headBuff}</div>
-      <div class="bsCtl row">${sel("specSel", o.specs.specs, o.specs.activeSpec, "index", "Tree")}
-        ${sel("isetSel", o.itemSets.itemSets, o.itemSets.activeItemSet, "id", "Gear set")}
-        ${sel("sksetSel", (o.skillSets || {}).skillSets || [], (o.skillSets || {}).activeSkillSet, "id", "Skill set")}<button class="ovRefresh">Recalculate</button>
+      <div class="bsCtl row">${pickers}<button class="ovRefresh" ${textTip("Results are saved. Press this only to calculate this view again.")}>Recalculate</button>
         ${el.id === "overview" && (prof() || {}).character ? `<button class="cmpMine">Compare with my character</button>` : ""}</div></header>`;
 
     // right rail: equipment, item preview, defences
@@ -275,6 +283,9 @@ async function renderBuild(el, pid, refresh) {
     drawDpsJob(el, pid, job, v, !!cl);
     if ($(".dpsAgain", el)) $(".dpsAgain", el).onclick = () => askDps(el, pid, v);
     $(".ovRefresh", el).onclick = () => renderBuild(el, pid, true);
+    if ($(".verSel", el)) $(".verSel", el).onchange = e => { const x = vers[e.target.value]; if (!x) return; Object.assign(v, { spec: x.spec, itemset: x.itemset, skillset: x.skillset, ws: null, mix: false, focus: ".verSel" }); renderBuild(el, pid); };
+    if ($(".mixSets", el)) $(".mixSets", el).ontoggle = e => { v.mix = e.target.open; };
+    if (v.focus) { const f = $(v.focus, el); v.focus = null; if (f) f.focus({ preventScroll: true }); }
     if ($(".specSel", el)) $(".specSel", el).onchange = e => { v.spec = e.target.value; renderBuild(el, pid); };
     if ($(".isetSel", el)) $(".isetSel", el).onchange = e => { v.itemset = e.target.value; renderBuild(el, pid); };
     if ($(".sksetSel", el)) $(".sksetSel", el).onchange = e => { v.skillset = e.target.value; renderBuild(el, pid); };
@@ -289,7 +300,7 @@ async function renderBuild(el, pid, refresh) {
     });
     $(".pvGo", el).onclick = () => preview(el, pid);
     hydrateIcons();
-  } catch (e) { failed(el, e); }
+  } catch (e) { clearTimeout(slow); failed(el, e); }
 }
 // Claude's damage calculation (dps.py): the rotation it found, step by step
 const SRC = { engine: "from Path of Building", guide: "from the guide", data: "from the game data", assumption: "Claude's estimate" };
@@ -332,7 +343,7 @@ function drawDpsJob(el, pid, job, v, have) {
   if (again) again.disabled = going;
   if (going) {
     const min = Math.floor((job.seconds || 0) / 60);
-    box.innerHTML = `<span class="spin">Claude is working out ${have ? "the damage again" : "the real damage"}: ${esc(job.state === "waiting" ? "waiting for another build" : job.step || "starting")}${min ? ` (${min} min)` : ""}</span>`;
+    box.innerHTML = `<span class="spin">Claude is working out ${have ? "the damage again" : "the real damage"}: ${esc(job.state === "waiting" ? "waiting for its turn" : job.step || "starting")}${min ? ` (${min} min)` : ""}</span>`;
   } else if (job.state === "failed") {
     box.innerHTML = `<span class="err">Claude could not work out the damage: ${esc(job.error || "unknown error")}</span> <button class="small dpsRetry">Try again</button>`;
     $(".dpsRetry", box).onclick = () => askDps(el, pid, v);
