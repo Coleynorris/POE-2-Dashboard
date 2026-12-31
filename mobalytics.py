@@ -368,8 +368,13 @@ def read(page: str, all_from_data: bool = False) -> dict:
                 slots[slot] = text if isinstance(text, int) else add(text)
         jewels = {}
         for j in (v.get("passiveTree") or {}).get("jewels") or []:
-            node, js = int(j["nodeSlug"][5:]), j.get("jewelSlug") or ""
-            if js in old:
+            js, at = j.get("jewelSlug") or "", re.fullmatch(r"node-(\d+)", j.get("nodeSlug") or "")
+            if not js and not at:
+                continue
+            node = int(at[1]) if at else 0
+            if not at:
+                mine.append(f"Jewel {js.replace('-', ' ').title()} was left out: the page does not say which socket it is in")
+            elif js in old:
                 jewels[node] = old[js]
                 mine.append(f"Jewel {js.replace('-', ' ').title()}: the page does not show its rolls, "
                             "the one from the guide's Path of Building code is used")
@@ -404,6 +409,96 @@ def read(page: str, all_from_data: bool = False) -> dict:
         notes.append(f"{names[active]}: the page does not give a character level, the level of the guide's code is used")
     return {"xml": xml, "variants": list(names.values()), "active": names[active], "coded": names.get(coded),
             "notes": notes, "url": url.split("#")[0], "title": doc.get("name") or ""}
+
+
+FULL_TREE = 60      # an endgame tree has about 100 passives and more; fewer in every variant means the page lost it
+CHARACTER = "Author's character now"
+
+
+def _nspec(xml: str) -> list[int]:
+    return [len(n.split(",")) if n else 0 for n in re.findall(r'<Spec [^>]*?\bnodes="([^"]*)"', xml)]
+
+
+def tree_missing(xml: str) -> bool:
+    """No variant has a whole passive tree. Mobalytics cannot show some trees (Split Personality, for example)."""
+    return max(_nspec(xml) or [0]) < FULL_TREE
+
+
+def _active(xml: str, tag: str, attr: str) -> str:
+    """The set a file opens with (<Spec> has no id: it goes by position)."""
+    found = re.findall(rf"<{tag}\b[^>]*?(?:/>|(?<!/)>.*?</{tag}>)", xml, re.S)
+    n = (re.search(rf'{attr}="(\d+)"', xml) or ["", "1"])[1]
+    if tag == "Spec":
+        return found[min(int(n), len(found)) - 1]
+    return next((s for s in found if re.match(rf'<{tag}\b[^>]*?\bid="{n}"', s)), found[0])
+
+
+def _titled(block: str, tag: str, title: str, sid: int | None = None) -> str:
+    head = re.match(r"<[^>]*>", block)[0]
+    new = re.sub(r'\s(?:title|id)="[^"]*"', "", head) if sid else re.sub(r'\stitle="[^"]*"', "", head)
+    put = (f' id="{sid}"' if sid else "") + f" title={quoteattr(title)}"
+    return f"<{tag}{put}" + new[len(tag) + 1:] + block[len(head):]
+
+
+def with_character(m: dict, other: str) -> dict:
+    """Repair a page whose passive tree is missing with the author's own character (`other`, a Path of Building
+    file): the variant that is open gets that tree with its jewels, and the character is added as a version of its
+    own. Variants without a usable tree are left out. Returns `m` unchanged when the character does not fit."""
+    xml = m["xml"]
+    asc = lambda x: (re.search(r'ascendClassName="([^"]*)"', x) or ["", ""])[1]
+    spec = _active(other, "Spec", "activeSpec")
+    if asc(xml) != asc(other) or _nspec(spec)[0] < FULL_TREE:
+        return m
+    # the character's items under new numbers, so both sets of gear fit in one file
+    base = max([int(i) for i in re.findall(r'<Item id="(\d+)"', xml)] or [0])
+    move = lambda s: re.sub(r'\bitemId="(\d+)"', lambda k: f'itemId="{int(k[1]) + base if int(k[1]) else 0}"', s)
+    items = "\n".join(re.sub(r'<Item id="(\d+)"', lambda k: f'<Item id="{int(k[1]) + base}"', i, count=1)
+                      for i in re.findall(r"<Item id=.*?</Item>", other, re.S))
+    spec, gear = move(spec), move(_active(other, "ItemSet", "activeItemSet"))
+    gems = _active(other, "SkillSet", "activeSkillSet")
+    sockets = "".join(re.findall(r"<SocketIdURL [^>]*/>", gear))
+    name = m["active"]
+    kept, sets, skills = [], [], []
+    pages = lambda tag: re.findall(rf"<{tag}\b[^>]*?(?:/>|(?<!/)>.*?</{tag}>)", xml, re.S)
+    all_specs, all_sets, all_skills = pages("Spec"), pages("ItemSet"), pages("SkillSet")
+    title = lambda s: unescape((re.search(r'\btitle="([^"]*)"', s) or ["", ""])[1])
+    dropped = []
+    for sp, it, sk in zip(all_specs, all_sets, all_skills):
+        if title(it) == name:
+            sp = _titled(spec, "Spec", name)
+            it = re.sub(r"<SocketIdURL [^>]*/>", "", it).replace("</ItemSet>", sockets + "</ItemSet>")
+        elif _nspec(sp)[0] < 20:
+            dropped.append(title(it))
+            continue
+        n = len(kept) + 1
+        kept.append(sp)
+        sets.append(_titled(it, "ItemSet", title(it), n))
+        skills.append(_titled(sk, "SkillSet", title(sk) or title(it), n))
+    n = len(kept) + 1
+    kept.append(_titled(spec, "Spec", CHARACTER))
+    sets.append(_titled(gear, "ItemSet", CHARACTER, n))
+    skills.append(_titled(gems, "SkillSet", CHARACTER, n))
+    for tag, new in (("Spec", kept), ("ItemSet", sets), ("SkillSet", skills)):
+        old = pages(tag)
+        xml = xml.replace(old[0], "\0", 1)
+        for o in old[1:]:
+            xml = xml.replace(o, "", 1)
+        xml = xml.replace("\0", "\n".join(new), 1)
+    i = xml.index("<ItemSet ")
+    xml = xml[:i] + items + "\n" + xml[i:]
+    on = next(k for k, s in enumerate(sets, 1) if title(s) == name)
+    for a in ("activeSpec", "activeItemSet", "activeSkillSet"):
+        xml = re.sub(rf'{a}="\d+"', f'{a}="{on}"', xml, count=1)
+    level = (re.search(r'<Build [^>]*?\blevel="(\d+)"', other) or ["", "90"])[1]
+    xml = re.sub(r'(<Build [^>]*?)\blevel="\d+"', rf'\g<1>level="{level}"', xml, count=1)
+    xml = re.sub(r'characterLevelAutoMode="[^"]*"', 'characterLevelAutoMode="false"', xml, count=1)
+    notes = [x for x in m["notes"] if not x.startswith("The page does not give a character level")
+             and not any(x.startswith(d + ": ") for d in dropped)]
+    notes.insert(0, f"{name}: the page does not hold the passive tree, so the tree, its jewels and the level are those of "
+                    f"the author's own character on poe.ninja today. \"{CHARACTER}\" is that character with its own gear and gems")
+    if dropped:
+        notes.append("Left out because the page has no passive tree for them: " + ", ".join(dropped))
+    return {**m, "xml": xml, "notes": notes, "variants": [title(s) for s in sets], "character": True}
 
 
 def text(page: str) -> str:

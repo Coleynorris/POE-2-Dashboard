@@ -69,7 +69,14 @@ def ninja_profile_link(url: str) -> str | None:
     """poe.ninja profile page of a character -> the public link poe.ninja offers for Path of Building.
     (poe.ninja/poe2/profile/<account>/<league>/character/<name>; works once the owner set up their profile.)"""
     m = re.match(r"^https://poe\.ninja/poe2/profile/([^/?#]+)/([^/?#]+)/character/([^/?#]+)", url.strip())
-    return f"https://poe.ninja/poe2/pob/profile/code/{m.group(1)}/{m.group(2)}/{m.group(3)}" if m else None
+    if m:
+        return f"https://poe.ninja/poe2/pob/profile/code/{m.group(1)}/{m.group(2)}/{m.group(3)}"
+    # the ladder's address of the same character: poe.ninja/poe2/builds/<league or "streamers">/character/<account>/<name>
+    m = re.match(r"^https://poe\.ninja/poe2/builds/([^/?#]+)/character/([^/?#]+)/([^/?#]+)", url.strip())
+    if not m:
+        return None
+    league = m.group(1) if m.group(1) != "streamers" else re.sub(r"[^a-z0-9]", "", str(settings.get("league")).lower())
+    return f"https://poe.ninja/poe2/pob/profile/code/{m.group(2)}/{league}/{m.group(3)}"
 
 
 def read_build(source: str, name: str = "") -> tuple[str, dict]:

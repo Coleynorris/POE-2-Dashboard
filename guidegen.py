@@ -38,6 +38,7 @@ How to work
    - A rare item the source describes by wanted modifiers: make it with those modifiers on the base it names, with ordinary middle-tier values from the knowledge base where the source gives none.
    - Notables and keystones the source names: allocate them, and let the tool take the shortest path between them.
    - A picture of the tree or gear in a video: read it with --at.
+   - The guide links the author's character on poe.ninja (poe.ninja/poe2/builds/<league>/character/<account>/<name>, or .../profile/<account>/<league>/character/<name>): do not open that page, load https://poe.ninja/poe2/pob/profile/code/<account>/<league>/<name> with mcp__pob__load_build (for "streamers" the league is conquerorsofwraeclast). It is the author's character as it is today: say so.
    Whatever no source says at all, leave out. List under "Could not confirm" everything you estimated (values, paths) and everything you left out.
 4. Check the result with get_character, get_skills, get_stats and sanity_check.
 5. Save it with mcp__pob__export_build using format "xml" and to_file set to exactly the output file you are given. Write no other file and change no other build file. The dashboard checks the saved file itself afterwards, so do not try to read it back and do not comment on whether saving worked.

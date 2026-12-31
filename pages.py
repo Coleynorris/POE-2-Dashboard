@@ -108,6 +108,21 @@ def _data(page: str) -> str:
     return "\n\n".join(out)[:400_000]
 
 
+def _from_character(page: str, m: dict) -> dict:
+    """The guide page has no whole passive tree: use the author's poe.ninja character when the guide links it."""
+    import library
+    links = re.findall(r"https://poe\.ninja/poe2/(?:builds|profile)/[^\"'\\\\<>\s]+", mobalytics.text(page) + "\n" + unescape(page))
+    for link in list(dict.fromkeys(u.split("#")[0].split("?")[0] for u in links if library.ninja_profile_link(u)))[:3]:
+        try:
+            r = mobalytics.with_character(m, library.read_build(link)[0])
+        except Exception as e:
+            print("author's character not usable:", type(e).__name__, e)
+            continue
+        if r is not m:
+            return r
+    return m
+
+
 def read(page: str) -> dict:
     """{"url", "title", "text", "data", "xml", "variants", "active", "notes", "exact"}; "xml" is None when Claude has
     to make the build from the text and data. ValueError when the page holds nothing to read."""
@@ -120,6 +135,8 @@ def read(page: str) -> dict:
     if mobalytics.is_page(page):
         try:
             m = mobalytics.read(page)
+            if mobalytics.tree_missing(m["xml"]):
+                m = _from_character(page, m)
             return {**res, **{k: m[k] for k in ("xml", "variants", "active", "notes")}, "title": m["title"] or res["title"],
                     "url": m["url"] or res["url"], "text": mobalytics.text(page) or res["text"]}
         except Exception as e:

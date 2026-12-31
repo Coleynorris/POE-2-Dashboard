@@ -90,6 +90,14 @@ tool is for is in `PRODUCT.md`. They follow the Impeccable and UI UX Pro Max des
 - **Width**: pages fill the window; Guide, Crafting and Chat are centred. From 2100px wide the build screen
   has three columns and larger type.
 
+## When a saved page has no passive tree
+
+Mobalytics cannot show some trees (Split Personality, for example), so the saved page holds only a few passives. When no
+variant has at least 60, `pages._from_character` looks for the author's poe.ninja character in the guide and loads its
+public Path of Building export (it exists when the owner set up their profile). `mobalytics.with_character` gives the open
+variant that tree with its jewels and level, and adds the character as a version of its own. The ascendancy must match.
+The notes say where the tree came from, because the character is as it is today, not as it was when the guide was written.
+
 ## Skill set picker
 
 When the names of the gear sets, trees and skill sets belong together, the build header has one **Version** picker that
@@ -156,7 +164,7 @@ panel on the right with one row per modifier of that item:
   shared the request limit with the price updates and could take up to a minute; removed 20 Dec 2026.)
 
 How it works: `trade.py` matches each line to the trade site's own filter list (`data/cache/trade_stats.json`,
-refreshed weekly): numbers become `#`, weapon/armour lines use the "(Local)" version, charm/flask lines the
+refreshed weekly): numbers become `#`, lines that change the item itself use the "(Local)" version (attack speed and accuracy on weapons, defences on armour), charm/flask lines the
 "(Charm)"/"(Flask)" one, "reduced" falls back to "increased" with a negative value. Each line is searched as its
 own kind (explicit, fractured, desecrated, crafted, rune, implicit, enchant). One filter per line, because the
 trade site refuses bigger queries ("Query is too complex") from visitors who are not logged in.
