@@ -175,9 +175,10 @@ def exchange(name: str, force: bool = False) -> dict:
 
 
 # ------------------------------------------------------------------- trade --
-_pace: dict[str, dict] = {}   # per endpoint kind: {"gap": seconds between calls, "next": earliest next call, "last": t}
-_DEFAULT_GAP = {"search": 17.0, "fetch": 7.0, "data": 7.0}
-SAFETY = 0.6                  # use at most this share of every limit the trade site announces
+_pace: dict[str, dict] = {}   # per endpoint kind: {"rules": [(max, period, hits)], "next": earliest next call, "last": t}
+_DEFAULT_GAP = {"search": 7.0, "fetch": 3.0, "data": 7.0}      # until the site has told us its limits
+SHARE = 0.5                   # price updates in the background use about this share of a limit
+SHARE_ASKED = 0.7             # a search somebody waits for may use a little more
 
 
 def _kind(url: str) -> str:
@@ -185,44 +186,71 @@ def _kind(url: str) -> str:
 
 
 def _learn_limits(kind: str, headers: dict) -> None:
-    """Pace from the limits the site itself announces (X-Rate-Limit-<rule>: max:period:penalty,
-    and -State: hits:period:active). Stay at SAFETY of each; pause a full window when close."""
+    """Remember the limits the site announces (X-Rate-Limit-<rule>: max:period:penalty) and how much of each is used
+    (-State: hits:period:active; counted for this internet address, so other windows and programs are included)."""
     h = {k.lower(): v for k, v in headers.items()}
-    p = _pace.setdefault(kind, {"gap": _DEFAULT_GAP[kind], "next": 0.0, "last": 0.0})
-    gap, hold = 0.0, 0.0
+    p = _pace.setdefault(kind, {"rules": [], "next": 0.0, "last": 0.0})
+    rules = []
     for rule in (h.get("x-rate-limit-rules") or "").split(","):
         rule = rule.strip().lower()
-        limits = (h.get(f"x-rate-limit-{rule}") or "").split(",")
-        states = (h.get(f"x-rate-limit-{rule}-state") or "").split(",")
-        for lim, st in zip(limits, states):
+        for lim, st in zip((h.get(f"x-rate-limit-{rule}") or "").split(","),
+                           (h.get(f"x-rate-limit-{rule}-state") or "").split(",")):
             try:
                 mx, period, _ = (int(x) for x in lim.split(":"))
                 hits, _, active = (int(x) for x in st.split(":"))
             except ValueError:
                 continue
-            gap = max(gap, period / max(mx * SAFETY, 1))
-            if active or hits + 1 > mx * 0.8:
-                hold = max(hold, float(period))
-    if gap:
-        p["gap"] = max(gap, 2.0)
-    if hold:
-        p["next"] = time.time() + hold
+            rules.append((mx, period, hits))
+            if active:
+                p["next"] = max(p["next"], time.time() + active)
+    if rules:
+        p["rules"] = rules
 
 
-def _http(url: str, body: dict | None = None) -> tuple[dict, dict]:
+def _gap(kind: str, asked: bool = False) -> float:
+    """Seconds to leave after the last call. A limit slows us down only as it fills up: free while less than half of
+    our share is used, then ever slower, so a long limit (300 searches in 6 hours) does not delay the first ones."""
+    rules = (_pace.get(kind) or {}).get("rules")
+    if not rules:
+        return _DEFAULT_GAP[kind]
+    gap = 2.0
+    for mx, period, hits in rules:
+        share = mx * (SHARE_ASKED if asked else SHARE)
+        used = hits / share
+        if hits + 2 >= mx:
+            gap = max(gap, period)
+        elif used >= 0.5:
+            gap = max(gap, period / share * max(used, 0.5) ** 4)
+    return gap
+
+
+def _http(url: str, body: dict | None = None, max_wait: float | None = None) -> tuple[dict, dict]:
+    """`max_wait`: somebody is waiting for the answer; raise RateLimited instead of waiting longer than this."""
     global _last_request, _blocked_until
     kind = _kind(url)
-    with _net_lock:
-        p = _pace.setdefault(kind, {"gap": _DEFAULT_GAP[kind], "next": 0.0, "last": 0.0})
+    asked = max_wait is not None
+    if not _net_lock.acquire(timeout=max_wait if asked else -1):
+        raise RateLimited("The trade site is busy with price updates; try again in a minute.")
+    try:
+        p = _pace.setdefault(kind, {"rules": [], "next": 0.0, "last": 0.0})
         now = time.time()
-        wait = max(_blocked_until - now, p["next"] - now, p["gap"] - (now - p["last"]), 2.0 - (now - _last_request), 0)
+        if asked:       # the dashboard and its chat are separate programs: the other one may have been told to stop
+            try:
+                _blocked_until = max(_blocked_until, float(json.loads(BLOCK_FILE.read_text(encoding="utf-8"))["until"]))
+            except Exception:
+                pass
+        wait = max(_blocked_until - now, p["next"] - now, _gap(kind, asked) - (now - p["last"]),
+                   2.0 - (now - _last_request), 0)
+        if asked and wait > max_wait:
+            raise RateLimited(f"The trade site allows only so many searches; the next one is possible in about "
+                              f"{int(wait / 60) + 1} min")
         if wait > 0:
             time.sleep(wait)
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, "Content-Type": "application/json",
                                                               "Accept": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=40) as r:
+            with urllib.request.urlopen(req, timeout=20 if asked else 40) as r:
                 _last_request = p["last"] = time.time()
                 headers = dict(r.headers)
                 _learn_limits(kind, headers)
@@ -239,6 +267,8 @@ def _http(url: str, body: dict | None = None) -> tuple[dict, dict]:
             except Exception:
                 msg = None
             raise RuntimeError(msg or f"trade site answered HTTP {e.code}")
+    finally:
+        _net_lock.release()
 
 
 def _league_url() -> str:

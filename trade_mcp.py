@@ -33,6 +33,7 @@ mcp = MCPServer(
 )
 
 _cats: dict[str, tuple[str, str]] | None = None
+_too_many = 99         # filters in one search the site called too complex (it allows fewer without a login)
 
 
 def _categories() -> dict[str, tuple[str, str]]:
@@ -59,9 +60,9 @@ def _category(text: str) -> tuple[str, str]:
     raise ValueError(f"Unknown category '{text}'. Known: " + ", ".join(sorted(v[1] for v in cats.values())))
 
 
-def _stat(text: str, cat: str | None) -> tuple[str, str]:
+def _stat(text: str, cat: str | None) -> tuple[list[str], str]:
     """A modifier line (numbers optional: '+40% to Fire Resistance' or '+#% total to Fire Resistance')
-    -> (trade stat id, the text it matched). Pseudo totals first, then normal modifiers."""
+    -> (trade stat ids: the line can be ordinary, fractured, crafted or desecrated; the text it matched). Pseudo totals first, then normal modifiers."""
     tpl, _ = trade._template(text.replace("+#", "#"))
     ids = trade._find(tpl, ["pseudo"], []) or trade._find("+" + tpl, ["pseudo"], [])  # pseudo lines keep their '+'
     if not ids:
@@ -73,7 +74,7 @@ def _stat(text: str, cat: str | None) -> tuple[str, str]:
         raise ValueError(f"The trade site has no filter for '{text}'. Write it like the item shows it, e.g. "
                          "'+#% to Fire Resistance', or use a pseudo total such as '+#% total Elemental Resistance', "
                          "'+# total maximum Energy Shield', '+# total maximum Life'.")
-    return ids[0], tpl
+    return ids, tpl
 
 
 MARKUP = re.compile(r"\[(?:[^\]|]*\|)?([^\]]*)\]")
@@ -133,10 +134,6 @@ def trade_search(category: str = "", base_type: str = "", unique_name: str = "",
     """
     if not (category or base_type or unique_name):
         raise ValueError("Give at least a category, a base_type or a unique_name.")
-    wait = prices._blocked_until - time.time()
-    if wait > MAX_WAIT:
-        raise RuntimeError(f"The trade site asked the dashboard to slow down; searches work again in about "
-                           f"{int(wait / 60) + 1} min. Give the user the search filters to run themselves meanwhile.")
     q: dict = {"status": {"option": "online"}, "filters": {}}
     cat_id = None
     if category:
@@ -156,30 +153,60 @@ def trade_search(category: str = "", base_type: str = "", unique_name: str = "",
         q["type"] = base_type
     if unique_name:
         q["name"] = unique_name
-    used = []
+    global _too_many
+    used, plain = [], None
     if stats:
-        flt = []
+        flt, groups, first = [], [], []
         for s in stats[:8]:
-            sid, tpl = _stat(str(s.get("text") or ""), cat_id)
-            f: dict = {"id": sid}
+            sids, tpl = _stat(str(s.get("text") or ""), cat_id)
             v = {k: s[k] for k in ("min", "max") if isinstance(s.get(k), (int, float))}
-            if v:
-                f["value"] = v
-            flt.append(f)
+            one = [{"id": i, "value": v} if v else {"id": i} for i in sids]
+            first.append(one[0])
+            if len(one) == 1:
+                flt += one
+            else:
+                groups.append({"type": "count", "value": {"min": 1}, "filters": one})
             used.append(tpl + (f" ({', '.join(f'{k} {x}' for k, x in v.items())})" if v else ""))
-        q["stats"] = [{"type": "and", "filters": flt}]
+        size = len(flt) + sum(len(g["filters"]) for g in groups)
+        plain = [{"type": "and", "filters": first}] if groups else None
+        q["stats"] = [{"type": "and", "filters": flt}] + groups if size < _too_many else plain
+        simple = size >= _too_many
     league = urllib.parse.quote(settings.get("league"))
-    s, _ = prices._http(f"{prices.TRADE}/search/poe2/{league}", {"query": q, "sort": {"price": "asc"}})
+    search = lambda: prices._http(f"{prices.TRADE}/search/poe2/{league}",
+                                  {"query": q, "sort": {"price": "asc"}}, MAX_WAIT)[0]
+    try:
+        try:
+            s = search()
+        except prices.RateLimited:
+            raise
+        except RuntimeError as e:
+            if "too complex" not in str(e) or not plain or simple:
+                raise
+            _too_many, simple, q["stats"] = size, True, plain
+            s = search()
+    except prices.RateLimited as e:
+        raise RuntimeError(f"{e}. Do not search again in this answer: tell the user, and give them the filters to "
+                           "search themselves meanwhile.")
     out = {"league": settings.get("league"), "total": s.get("total", 0),
            "link": f"https://www.pathofexile.com/trade2/search/poe2/{league}/{s['id']}",
            "filters": used, "listings": []}
     ids = s.get("result", [])[:max(1, min(int(limit or 8), 10))]
     if ids:
-        f, _ = prices._http(f"{prices.TRADE}/fetch/{','.join(ids)}?query={s['id']}&realm=poe2")
+        try:
+            f, _ = prices._http(f"{prices.TRADE}/fetch/{','.join(ids)}?query={s['id']}&realm=poe2", None, MAX_WAIT)
+        except prices.RateLimited as e:
+            out["note"] = f"{e}, so the items are not listed here. Give the user the link."
+            return out
         rt = prices.rates()
         out["listings"] = [_listing(x, rt) for x in f.get("result", []) if x]
     out["note"] = ("Asking prices from online sellers, cheapest first. Give the user the link to buy; you cannot "
                    "contact sellers.")
+    if not out["total"]:
+        out["note"] = ("Nothing online matches all of this. Loosen it once (fewer lines, lower numbers, higher price); if "
+                       "that finds nothing either, stop, tell the user, and give them the link.")
+    if plain and simple:
+        out["note"] += (" The site allows only short searches, so items that have one of these lines as a fractured, "
+                        "crafted or desecrated modifier are not in this result.")
     return out
 
 

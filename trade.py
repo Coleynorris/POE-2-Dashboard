@@ -91,13 +91,20 @@ def _template(text: str) -> tuple[str, list[float]]:
 _was_local = False
 
 
-def _suffixes(cat: str | None) -> list[str]:
+# "(Local)" lines change the item's own numbers. Weapons and armour have different ones: attack speed on gloves is the
+# ordinary line, and a search for the local one finds nothing.
+LOCAL_WEAPON = ("accuracy rating", "attack speed", "culling strike")
+LOCAL_ARMOUR = ("armour", "evasion rating", "energy shield", "block chance")
+
+
+def _suffixes(cat: str | None, tpl: str = "") -> list[str]:
     """The item-only versions of a line the trade site lists for this kind of item, e.g. '(Local)' on
     weapons and armour, '(Charm)' on charms."""
     if not cat:
         return []
-    if cat.startswith(WEAPON_ARMOUR):
-        return [" (local)"]
+    if cat.startswith(WEAPON_ARMOUR) and cat != "armour.quiver":
+        words = LOCAL_WEAPON if cat.startswith("weapon.") else LOCAL_ARMOUR
+        return [" (local)"] if tpl.lower().endswith(words) else []
     if cat == "flask.charm":
         return [" (charm)"]
     if cat.startswith("flask."):
@@ -126,7 +133,7 @@ def _find(tpl: str, groups: list[str], suffixes: list[str]) -> list[str]:
 def match_line(text: str, kind: str, cat: str | None) -> dict:
     """One modifier line -> {ids, value, numeric, sign, local, matched}."""
     tpl, nums = _template(text)
-    local = _suffixes(cat)
+    local = _suffixes(cat, tpl)
     groups = GROUPS.get(kind, ["explicit"]) + ["skill"]
     sign = 1
     ids = _find(tpl, groups, local)
